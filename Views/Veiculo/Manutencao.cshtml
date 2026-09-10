@@ -1,0 +1,75 @@
+﻿@model Acoes_Fiis.Models.Veiculo
+
+<!-- MODAL DE NOVA MANUTENÇÃO -->
+<div class="modal fade" id="modalNovaManutencao" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-0 shadow-lg">
+
+            <div class="modal-header bg-dark text-white border-0">
+                <h5 class="modal-title fw-bold"><i class="bi bi-tools me-2"></i>Agendar Serviço</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+
+            <form asp-action="AgendarManutencao" method="post">
+                <div class="modal-body bg-light">
+                    <input type="hidden" name="VeiculoId" value="@Model.Id" />
+
+                    <div class="mb-4">
+                        <label class="form-label fw-bold text-secondary">Serviço / Despesa</label>
+                        <input type="text" id="campoServico" name="Servico" class="form-control form-control-lg" placeholder="Digite ou selecione abaixo..." required autocomplete="off" />
+
+                        <!-- BOTÕES DE ATALHO RÁPIDO -->
+                        <div class="d-flex flex-wrap gap-2 mt-2" id="atalhosServico">
+                            <button type="button" class="btn btn-sm btn-outline-primary border-0 bg-primary bg-opacity-10 fw-semibold">Troca de Óleo</button>
+                            <button type="button" class="btn btn-sm btn-outline-primary border-0 bg-primary bg-opacity-10 fw-semibold">IPVA</button>
+                            <button type="button" class="btn btn-sm btn-outline-primary border-0 bg-primary bg-opacity-10 fw-semibold">Seguro</button>
+                            <button type="button" class="btn btn-sm btn-outline-primary border-0 bg-primary bg-opacity-10 fw-semibold">Alinhamento</button>
+                            <button type="button" class="btn btn-sm btn-outline-primary border-0 bg-primary bg-opacity-10 fw-semibold">Pneus</button>
+                            <button type="button" class="btn btn-sm btn-outline-primary border-0 bg-primary bg-opacity-10 fw-semibold">Bateria</button>
+                        </div>
+                    </div>
+
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-6">
+                            <label class="form-label fw-bold text-secondary">Data Agendada</label>
+                            <input type="date" name="DataAgendada" class="form-control" value="@DateTime.Now.ToString("yyyy-MM-dd")" required />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label fw-bold text-secondary">Custo Estimado (R$)</label>
+                            <input type="number" step="0.01" name="CustoEstimado" class="form-control" placeholder="0,00" />
+                        </div>
+                    </div>
+
+                    <div class="mb-2">
+                        <label class="form-label fw-bold text-secondary">Aos quantos KM? (Opcional)</label>
+                        <input type="number" name="KmReferencia" class="form-control" placeholder="Ex: 50000" />
+                    </div>
+                </div>
+
+                <div class="modal-footer border-0 bg-light rounded-bottom">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="submit" class="btn btn-success fw-bold"><i class="bi bi-floppy me-1"></i> Salvar Agendamento</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Script para fazer os atalhos funcionarem -->
+<script>
+    document.addEventListener("DOMContentLoaded", function () {
+        const campoServico = document.getElementById('campoServico');
+        const botoesAtalho = document.querySelectorAll('#atalhosServico button');
+
+        botoesAtalho.forEach(botao => {
+            botao.addEventListener('click', function () {
+                // Preenche o campo de texto com o valor do botão clicado
+                campoServico.value = this.innerText;
+
+                // Dá um pequeno efeito visual no campo para confirmar a ação
+                campoServico.classList.add('border-primary');
+                setTimeout(() => campoServico.classList.remove('border-primary'), 300);
+            });
+        });
+    });
+</script>

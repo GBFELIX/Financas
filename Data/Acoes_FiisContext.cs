@@ -35,5 +35,7 @@ namespace Acoes_Fiis.Data
         public DbSet<Acoes_Fiis.Models.ItemCompra> ItemCompra { get; set; } = default!;
         public DbSet<Acoes_Fiis.Models.ItemCompra> ItensCompras { get; set; }
         public DbSet<Acoes_Fiis.Models.PlanejamentoCompra> PlanejamentoCompras { get; set; }
+        public DbSet<Veiculo> Veiculos { get; set; }
+        public DbSet<Manutencao> Manutencoes { get; set; }
     }
 }

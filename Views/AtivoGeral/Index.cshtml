@@ -65,7 +65,7 @@
     </div>
 
 
-<div class="container mt-4">
+    <div class="container mt-4">
         <a asp-action="Create" class="btn btn-primary">Novo Ativo Manual</a>
     </div>
 
@@ -73,8 +73,8 @@
         <div class="card-body">
             <div class="row g-3">
                 <div class="col-md-5">
-                    <form asp-action="BuscarYahoo" method="get" class="d-flex">
-                        <input type="text" name="ticker" class="form-control me-2" placeholder="Ex: BTC-USD, IVVB11" required>
+                    <form id="formBuscaGlobal" asp-action="BuscarYahoo" method="get" class="d-flex">
+                        <input type="text" id="inputBuscaGlobal" name="ticker" class="form-control me-2" placeholder="Ex: BTC-USD, IVVB11" required>
                         <button type="submit" class="btn btn-dark text-nowrap">Analisar</button>
                     </form>
                 </div>
@@ -85,7 +85,7 @@
                             <option value="">Todas as Classes</option>
                             @foreach (var classe in (List<string>)ViewBag.Classes)
                             {
-                                <!option value="@classe" @(Context.Request.Query["filtroClasse"] == classe ? "selected" : "")>@classe</!option>
+                                <option value="@classe" selected="@(Context.Request.Query["filtroClasse"] == classe)">@classe</option>
                             }
                         </select>
                         <noscript><button type="submit" class="btn btn-secondary">Filtrar</button></noscript>
@@ -113,7 +113,7 @@
     }
 
     <div class="table-responsive shadow rounded">
-        <table class="table table-hover align-middle bg-white mb-0">
+        <table class="table table-hover align-middle bg-white mb-0 table-custom">
             <thead class="table-dark">
                 <tr>
                     <th>Classe</th>
@@ -128,15 +128,13 @@
             </thead>
             <tbody>
                 @{
-                    // Agrupa o modelo por ClasseAtivo e ordena os grupos alfabeticamente
                     var gruposPorClasse = Model.GroupBy(x => string.IsNullOrEmpty(x.ClasseAtivo) ? "Outros" : x.ClasseAtivo)
                     .OrderBy(g => g.Key);
                 }
 
                 @foreach (var grupo in gruposPorClasse)
                 {
-                    <!-- Linha de Cabeçalho do Grupo de Classe de Ativo -->
-                    <tr class="table-light fw-bold text-secondary text-uppercase" style="font-size: 0.85rem; letter-spacing: 0.5px;">
+                    <tr class="row-group table-light fw-bold text-secondary text-uppercase" style="font-size: 0.85rem; letter-spacing: 0.5px;">
                         <td colspan="8" class="ps-3 py-2 bg-light border-bottom">
                             <i class="bi bi-globe2 me-1 text-primary"></i> @grupo.Key (@grupo.Count())
                         </td>
@@ -168,7 +166,7 @@
                                         break;
                                 }
                             </td>
-                            <td class="fw-bold">@item.Ticker</td>
+                            <td class="fw-bold sticky-col">@item.Ticker</td>
                             <td>@item.Nome</td>
                             <td class="fw-bold">
                                 R$ @item.PrecoAtual.ToString(item.ClasseAtivo == "Cripto" || item.ClasseAtivo == "Moeda" ? "N4" : "N2")
@@ -216,7 +214,7 @@
 
                                         string categoria = "acoes";
 
-                                        if (tickerLimpo == "btc" )
+                                        if (tickerLimpo == "btc")
                                         {
                                             categoria = "criptomoedas";
                                             tickerLimpo = "bitcoin";
@@ -248,7 +246,6 @@
                                         string urlFinal = $"https://investidor10.com.br/{categoria}/{tickerLimpo}".TrimEnd('/');
                                     }
 
-                                    <!-- Botão Geral Dinâmico -->
                                     <a href="@urlFinal" target="_blank" class="btn btn-sm btn-outline-info" title="Ver no Investidor10">
                                         <i class="bi bi-graph-up-arrow"></i>
                                     </a>
@@ -262,6 +259,7 @@
             </tbody>
         </table>
     </div>
+</div>
 
 <div class="modal fade" id="modalInfoGlobal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-lg">
@@ -299,4 +297,67 @@
 
 @section Scripts {
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css">
+
+    <script>
+        document.addEventListener("DOMContentLoaded", function () {
+            const formBusca = document.getElementById("formBuscaGlobal");
+            const inputBusca = document.getElementById("inputBuscaGlobal");
+
+            if (!formBusca || !inputBusca) return;
+
+            // 1. Filtragem Instantânea (ao digitar)
+            inputBusca.addEventListener("input", function () {
+                const termoBusca = this.value.trim().toUpperCase();
+                const linhas = document.querySelectorAll("table.table tbody tr");
+
+                linhas.forEach(linha => {
+                    // Ignora linhas de agrupamento (que tem colspan ou a classe row-group)
+                    const isGroupRow = linha.classList.contains("row-group") || (linha.querySelector("td") && linha.querySelector("td").hasAttribute("colspan"));
+
+                    if (isGroupRow) {
+                        linha.style.display = termoBusca === "" ? "" : "none";
+                        return;
+                    }
+
+                    // A célula do ticker é a que tem a classe .sticky-col
+                    const celulaTicker = linha.querySelector("td.sticky-col");
+
+                    if (celulaTicker) {
+                        const tickerDaLinha = celulaTicker.textContent.trim().toUpperCase();
+
+                        if (termoBusca === "" || tickerDaLinha.includes(termoBusca)) {
+                            linha.style.display = "";
+                        } else {
+                            linha.style.display = "none";
+                        }
+                    }
+                });
+            });
+
+            // 2. Interceptar o Enter/Clique para não recarregar a página atoa
+            formBusca.addEventListener("submit", function (e) {
+                const termoBusca = inputBusca.value.trim().toUpperCase();
+                if (!termoBusca) return;
+
+                const linhas = document.querySelectorAll("table.table tbody tr");
+                let ativoJaExiste = false;
+
+                linhas.forEach(linha => {
+                    const isGroupRow = linha.classList.contains("row-group") || (linha.querySelector("td") && linha.querySelector("td").hasAttribute("colspan"));
+                    if (isGroupRow) return;
+
+                    const celulaTicker = linha.querySelector("td.sticky-col");
+                    if (celulaTicker) {
+                        if (celulaTicker.textContent.trim().toUpperCase() === termoBusca) {
+                            ativoJaExiste = true;
+                        }
+                    }
+                });
+
+                if (ativoJaExiste) {
+                    e.preventDefault(); // Bloqueia a requisição HTTP se o ativo global já está na tela
+                }
+            });
+        });
+    </script>
 }

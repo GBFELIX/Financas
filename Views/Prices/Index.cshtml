@@ -1,15 +1,15 @@
 ﻿@model IEnumerable<Acoes_Fiis.Models.Price>
 
 @{
-    ViewData["Title"] = "Simulações de Financiamento";
+    ViewData["Title"] = "Financiamento";
     var visao = ViewBag.VisaoAtual as string ?? "Gabriel";
 }
 
 <div class="d-flex justify-content-between align-items-center mb-4">
-    <h1 class="display-6 fw-bold text-dark">Minhas Simulações (Tabela Price)</h1>
+    <h1 class="display-6 fw-bold text-dark">Meus Financiamentos (Tabela Price)</h1>
     <p class="mb-0">
         <a asp-action="Create" asp-route-visao="@visao" class="btn btn-primary shadow-sm rounded-pill px-3">
-            <i class="bi bi-plus-circle me-1"></i> Nova Simulação
+            <i class="bi bi-plus-circle me-1"></i> Novo Financiamento
         </a>
     </p>
 </div>

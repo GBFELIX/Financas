@@ -98,8 +98,9 @@ namespace Acoes_Fiis.Models
         {
             get
             {
-                if (VPA <= 0) return 0;
-                return VPA * 1.5m;
+                if (DividendYield <= 0 || PrecoAtual <= 0) return 0;
+                decimal dividendoEmReais = PrecoAtual * (DividendYield / 100m);
+                return dividendoEmReais / 0.06m;
             }
         }
 
@@ -109,9 +110,8 @@ namespace Acoes_Fiis.Models
             get
             {
                 if (PrecoAtual <= 0 || PrecoTetoVenda <= 0) return 0;
-                if (PrecoAtual >= PrecoTetoVenda) return 0;
 
-                return ((PrecoTetoVenda / PrecoAtual) - 1) * 100;
+                return ((PrecoTetoVenda / PrecoAtual) - 1m) * 100m;
             }
         }
 
@@ -140,11 +140,8 @@ namespace Acoes_Fiis.Models
         {
             get
             {
-                if (PrecoAtual <= 0 || ValorJustoGraham <= 0) return 0;
-
-                if (PrecoAtual >= ValorJustoGraham) return 0;
-
-                return ((ValorJustoGraham - PrecoAtual) / ValorJustoGraham) * 100;
+                if (ValorJustoGraham <= 0 || PrecoAtual <= 0) return 0;
+                return ((ValorJustoGraham - PrecoAtual) / ValorJustoGraham) * 100m;
             }
         }
     }

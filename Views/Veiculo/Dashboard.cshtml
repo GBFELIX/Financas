@@ -1,0 +1,271 @@
+﻿@model Acoes_Fiis.Models.Veiculo
+
+@{
+    ViewData["Title"] = $"Painel - {Model.Modelo}";
+}
+
+<style>
+    .card {
+        border-radius: 15px;
+        border: none;
+    }
+
+    .header-dashboard {
+        background: linear-gradient(135deg, #0f2027 0%, #203a43 50%, #2c5364 100%);
+        color: white;
+        padding: 30px 20px;
+        border-radius: 15px;
+        margin-bottom: 25px;
+    }
+
+    .table-responsive {
+        max-height: 50vh;
+        overflow-y: auto;
+    }
+
+    .table-custom thead th {
+        position: sticky;
+        top: 0;
+        background-color: #1e293b;
+        color: #f8fafc;
+        z-index: 2;
+    }
+</style>
+
+<div class="container mt-4">
+
+    <!-- CABEÇALHO DO CARRO -->
+    <div class="header-dashboard shadow d-flex justify-content-between align-items-center">
+        <div>
+            <span class="badge bg-success mb-2 text-uppercase fw-bold"><i class="bi bi-check-circle-fill"></i> @Model.Status.ToString()</span>
+            <h1 class="display-6 fw-bold mb-1"><i class="bi bi-car-front-fill me-2"></i>@Model.Modelo</h1>
+            <p class="mb-0 text-white-50">Adquirido em: @Model.DataCompra?.ToString("dd/MM/yyyy") | Sistema: @Model.TipoSistema.ToString()</p>
+        </div>
+        <div class="text-end">
+            <h3 class="fw-bold text-warning mb-0">R$ @Model.ValorVeiculo.ToString("N2")</h3>
+            <small class="text-white-50">Valor de Compra</small>
+        </div>
+    </div>
+
+    @if (TempData["Sucesso"] != null)
+    {
+        <div class="alert alert-success alert-dismissible fade show shadow-sm" role="alert">
+            <i class="bi bi-check-circle-fill"></i> @TempData["Sucesso"]
+            <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+        </div>
+    }
+
+    <!-- NAVEGAÇÃO EM ABAS -->
+    <ul class="nav nav-pills nav-fill mb-4 bg-white p-2 rounded shadow-sm" id="pills-tab" role="tablist">
+        <li class="nav-item" role="presentation">
+            <button class="nav-link active fw-bold" data-bs-toggle="pill" data-bs-target="#financas" type="button">
+                <i class="bi bi-graph-up-arrow"></i> Evolução Financeira
+            </button>
+        </li>
+        <li class="nav-item" role="presentation">
+            <button class="nav-link fw-bold" data-bs-toggle="pill" data-bs-target="#agenda" type="button">
+                <i class="bi bi-tools"></i> Agenda de Manutenções
+            </button>
+        </li>
+    </ul>
+
+    <div class="tab-content" id="pills-tabContent">
+
+        <!-- ABA 1: FINANÇAS E GRÁFICOS -->
+        <div class="tab-pane fade show active" id="financas" role="tabpanel">
+            <div class="row g-3 mb-4">
+                <div class="col-md-6">
+                    <div class="card shadow-sm h-100">
+                        <div class="card-body">
+                            <h5 class="fw-bold text-secondary text-center mb-3">Saldo Devedor vs Tempo</h5>
+                            <div style="height: 280px;">
+                                <canvas id="chartSaldoDashboard"></canvas>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-6">
+                    <div class="card shadow-sm h-100">
+                        <div class="card-body">
+                            <h5 class="fw-bold text-secondary text-center mb-3">Composição: Amortização x Juros</h5>
+                            <div style="height: 280px;">
+                                <canvas id="chartComposicaoDashboard"></canvas>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Tabela de Amortização -->
+            <div class="card shadow-sm border-0 mb-5">
+                <div class="card-header bg-white border-bottom py-3">
+                    <h5 class="mb-0 fw-bold text-dark"><i class="bi bi-list-columns-reverse text-primary"></i> Cronograma de Pagamentos (@Model.PrazoMeses meses)</h5>
+                </div>
+                <div class="card-body p-0">
+                    <div class="table-responsive">
+                        <table class="table table-hover align-middle mb-0 table-custom text-center">
+                            <thead>
+                                <tr>
+                                    <th>Parcela</th>
+                                    <th>Abate na Dívida</th>
+                                    <th>Juros Pagos</th>
+                                    <th>Valor da Prestação</th>
+                                    <th>Saldo Devedor Restante</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var p in Model.Parcelas)
+                                {
+                                    <tr>
+                                        <td class="fw-bold text-secondary">@p.Mes</td>
+                                        <td class="text-success fw-semibold">R$ @p.Amortizacao.ToString("N2")</td>
+                                        <td class="text-danger opacity-75">R$ @p.Juros.ToString("N2")</td>
+                                        <td class="fw-bold">R$ @p.Prestacao.ToString("N2")</td>
+                                        <td class="text-muted fw-semibold">R$ @p.SaldoDevedor.ToString("N2")</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ABA 2: AGENDA DE MANUTENÇÕES -->
+        <div class="tab-pane fade" id="agenda" role="tabpanel">
+
+            <div class="d-flex justify-content-between align-items-center mb-4">
+                <h5 class="fw-bold text-dark m-0"><i class="bi bi-tools text-secondary me-2"></i> Próximos Serviços</h5>
+                <button class="btn btn-primary fw-bold shadow-sm" data-bs-toggle="modal" data-bs-target="#modalNovaManutencao">
+                    <i class="bi bi-plus-circle"></i> Agendar Serviço
+                </button>
+            </div>
+
+            @if (Model.Manutencoes.Any())
+            {
+                <div class="row g-3">
+                    @foreach (var item in Model.Manutencoes)
+                    {
+                        <div class="col-md-6">
+                            <div class="card shadow-sm border-0 @(item.Realizada ? "bg-light opacity-75" : "border-start border-primary border-4")">
+                                <div class="card-body">
+                                    <div class="d-flex justify-content-between align-items-start mb-2">
+                                        <h6 class="fw-bold @(item.Realizada ? "text-decoration-line-through text-muted" : "text-dark") mb-0">
+                                            @item.Servico
+                                        </h6>
+                                        @if (item.Realizada)
+                                        {
+                                            <span class="badge bg-success"><i class="bi bi-check2-all"></i> Concluído</span>
+                                        }
+                                        else if (item.DataAgendada < DateTime.Now.Date)
+                                        {
+                                            <span class="badge bg-danger">Atrasado</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="badge bg-primary">Pendente</span>
+                                        }
+                                    </div>
+
+                                    <p class="text-muted small mb-3">
+                                        <i class="bi bi-calendar-event me-1"></i> @item.DataAgendada.ToString("dd/MM/yyyy")
+                                        @if (item.KmReferencia.HasValue)
+                                        {
+                                            <span class="ms-2"><i class="bi bi-speedometer2 me-1"></i> @item.KmReferencia.Value.ToString("N0") km</span>
+                                        }
+                                        @if (item.CustoEstimado.HasValue)
+                                        {
+                                            <span class="ms-2"><i class="bi bi-cash me-1"></i> R$ @item.CustoEstimado.Value.ToString("N2")</span>
+                                        }
+                                    </p>
+
+                                    <div class="d-flex justify-content-end gap-2 mt-2 border-top pt-2">
+                                        @if (!item.Realizada)
+                                        {
+                                            <form asp-action="ConcluirManutencao" method="post" class="m-0">
+                                                <input type="hidden" name="id" value="@item.Id" />
+                                                <input type="hidden" name="veiculoId" value="@Model.Id" />
+                                                <button type="submit" class="btn btn-sm btn-success fw-bold"><i class="bi bi-check-lg"></i> Concluir</button>
+                                            </form>
+                                        }
+                                        <form asp-action="ExcluirManutencao" method="post" class="m-0" onsubmit="return confirm('Tem certeza que deseja excluir?');">
+                                            <input type="hidden" name="id" value="@item.Id" />
+                                            <input type="hidden" name="veiculoId" value="@Model.Id" />
+                                            <button type="submit" class="btn btn-sm btn-outline-danger" title="Excluir"><i class="bi bi-trash"></i></button>
+                                        </form>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    }
+                </div>
+            }
+            else
+            {
+                <div class="card shadow-sm border-0">
+                    <div class="card-body text-center py-5">
+                        <i class="bi bi-calendar-check text-secondary opacity-50 display-1 mb-3"></i>
+                        <h4 class="fw-bold text-dark">Nenhum serviço agendado</h4>
+                        <p class="text-muted">Mantenha as revisões, IPVA e troca de óleo em dia registrando aqui.</p>
+                        <button class="btn btn-primary fw-bold mt-2 shadow-sm" data-bs-toggle="modal" data-bs-target="#modalNovaManutencao">
+                            <i class="bi bi-plus-circle"></i> Agendar Primeiro Serviço
+                        </button>
+                    </div>
+                </div>
+            }
+        </div>
+
+    </div>
+</div>
+
+@await Html.PartialAsync("Manutencao", Model)
+
+@section Scripts {
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+    <script>
+        document.addEventListener("DOMContentLoaded", function () {
+            // Pegamos os dados calculados no Controller
+            const labelsMeses = @Html.Raw(Json.Serialize(Model.Parcelas.Select(p => "Mês " + p.Mes)));
+            const dadosSaldo = @Html.Raw(Json.Serialize(Model.Parcelas.Select(p => p.SaldoDevedor)));
+            const dadosJuros = @Html.Raw(Json.Serialize(Model.Parcelas.Select(p => p.Juros)));
+            const dadosAmortizacao = @Html.Raw(Json.Serialize(Model.Parcelas.Select(p => p.Amortizacao)));
+
+            // GRÁFICO 1: Saldo Devedor
+            const ctxSaldo = document.getElementById('chartSaldoDashboard').getContext('2d');
+            new Chart(ctxSaldo, {
+                type: 'line',
+                data: {
+                    labels: labelsMeses,
+                    datasets: [{
+                        label: 'Saldo Devedor (R$)',
+                        data: dadosSaldo,
+                        borderColor: '#dc3545',
+                        backgroundColor: 'rgba(220, 53, 69, 0.1)',
+                        fill: true,
+                        tension: 0.3,
+                        pointRadius: 0
+                    }]
+                },
+                options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } } }
+            });
+
+            // GRÁFICO 2: Composição da Parcela
+            const ctxComposicao = document.getElementById('chartComposicaoDashboard').getContext('2d');
+            new Chart(ctxComposicao, {
+                type: 'bar',
+                data: {
+                    labels: labelsMeses,
+                    datasets: [
+                        { label: 'Abate da Dívida', data: dadosAmortizacao, backgroundColor: '#198754' },
+                        { label: 'Juros', data: dadosJuros, backgroundColor: '#ffc107' }
+                    ]
+                },
+                options: {
+                    responsive: true, maintainAspectRatio: false,
+                    scales: { x: { stacked: true }, y: { stacked: true } }
+                }
+            });
+        });
+    </script>
+}

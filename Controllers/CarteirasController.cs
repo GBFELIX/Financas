@@ -323,7 +323,8 @@ namespace Acoes_Fiis.Controllers
 
                 historicoOrdenado = historicoDoBanco
                     .OrderByDescending(x => x.Ano).ThenByDescending(x => x.Mes)
-                    .Take(12).ToList();
+                    //.Take(12)
+                    .ToList();
             }
             else
             {

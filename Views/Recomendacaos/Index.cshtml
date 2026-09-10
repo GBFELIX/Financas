@@ -153,8 +153,8 @@
             <div class="row g-3">
 
                 <div class="col-md-5">
-                    <form asp-controller="Recomendacaos" asp-action="BuscarYahoo" method="get" class="d-flex h-100 align-items-center">
-                        <input type="text" name="ticker" class="form-control me-2" placeholder="Ex: PETR4" required>
+                    <form id="formBuscaTicker" asp-controller="Recomendacaos" asp-action="BuscarYahoo" method="get" class="d-flex h-100 align-items-center">
+                        <input type="text" id="inputBuscaTicker" name="ticker" class="form-control me-2" placeholder="Ex: PETR4" required>
                         <button type="submit" class="btn btn-primary text-nowrap">Analisar</button>
                     </form>
                 </div>
@@ -227,7 +227,7 @@
                     {
                         <tr class="table-light fw-bold text-secondary text-uppercase" style="font-size: 0.85rem; letter-spacing: 0.5px;">
                             <td colspan="14" class="ps-4 py-2 bg-light border-bottom">
-                                <i class="bi bi-tags-fill me-1 text-primary"></i> @grupo.Key (@grupo.Count())
+                                <i class="bi bi-tags-fill me-1 text-primary" name="linha"></i> @grupo.Key (@grupo.Count())
                             </td>
                         </tr>
 
@@ -380,3 +380,54 @@
         <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
     </div>
 }
+
+<script>
+    document.addEventListener("DOMContentLoaded", function () {
+        const formBusca = document.getElementById("formBuscaTicker");
+        const inputBusca = document.getElementById("inputBuscaTicker");
+
+        inputBusca.addEventListener("input", function () {
+            const termoBusca = this.value.trim().toUpperCase();
+            const linhas = document.querySelectorAll(".table-custom tbody tr");
+
+            linhas.forEach(linha => {
+                if (linha.classList.contains("row-group") || (linha.querySelector("td") && linha.querySelector("td").hasAttribute("colspan"))) {
+                    linha.style.display = termoBusca === "" ? "" : "none";
+                    return;
+                }
+
+                const celulaTicker = linha.querySelector("td.sticky-col");
+                if (celulaTicker) {
+                    const tickerDaLinha = celulaTicker.textContent.trim().toUpperCase();
+
+                    if (termoBusca === "" || tickerDaLinha.includes(termoBusca)) {
+                        linha.style.display = "";
+                    } else {
+                        linha.style.display = "none";
+                    }
+                }
+            });
+        });
+
+        formBusca.addEventListener("submit", function (e) {
+            const termoBusca = inputBusca.value.trim().toUpperCase();
+            if (!termoBusca) return;
+
+            const linhas = document.querySelectorAll(".table-custom tbody tr:not(.row-group)");
+            let ativoJaExiste = false;
+
+            linhas.forEach(linha => {
+                const celulaTicker = linha.querySelector("td.sticky-col");
+                if (celulaTicker) {
+                    if (celulaTicker.textContent.trim().toUpperCase() === termoBusca) {
+                        ativoJaExiste = true;
+                    }
+                }
+            });
+
+            if (ativoJaExiste) {
+                e.preventDefault();
+            }
+        });
+    });
+</script>

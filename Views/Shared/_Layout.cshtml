@@ -66,10 +66,21 @@
 </style>
 </head>
 <body>
+    @using Acoes_Fiis.Data
+    @inject Acoes_FiisContext _context
+
     @{
         var visaoAtual = Context.Request.Query["visao"].ToString();
         if (string.IsNullOrEmpty(visaoAtual)) visaoAtual = "Gabriel";
+
+        int alertasVeiculo = 0;
+        try
+        {
+            alertasVeiculo = _context.Manutencoes.Count(m => !m.Realizada && m.DataAgendada <= DateTime.Now.AddDays(30));
+        }
+        catch { } // Evita quebrar a tela se o banco de dados estiver reiniciando
     }
+
     @if (TempData["Success"] != null || TempData["Error"] != null)
     {
         var ehErro = TempData["Error"] != null;
@@ -114,6 +125,18 @@
                         <li class="nav-item">
                             <a class="nav-link text-dark" asp-controller="Prices" asp-action="Index">
                                 <i class="bi bi-house-door me-1"></i> Financiamento
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link text-dark position-relative" style="margin-right: 15px;" asp-controller="Veiculo" asp-action="Index">
+                                <i class="bi bi-car-front me-1"></i> Veículo
+
+                                @if (alertasVeiculo > 0)
+                                {
+                                    <span class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger shadow-sm" style="font-size: 0.65rem; margin-top: 8px;">
+                                        @alertasVeiculo
+                                    </span>
+                                }
                             </a>
                         </li>
                         <li class="nav-item">

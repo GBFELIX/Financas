@@ -43,9 +43,19 @@
 
                     @* ABA 1: EVOLUÇÃO PATRIMONIAL *@
                     <div class="tab-pane fade show active" id="conteudo-rendimentos" role="tabpanel" aria-labelledby="tab-rendimentos">
-                        <div class="d-flex justify-content-between align-items-center mb-4">
-                            <h5 class="fw-bold text-dark m-0">Crescimento do Patrimônio Líquido</h5>
-                            <span class="badge bg-success rounded-pill px-3 py-2 fw-bold">Atual: R$ @Model.PatrimonioTotalReal.ToString("N2")</span>
+
+                        <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap">
+                            <h5 class="fw-bold text-dark m-0 mb-2 mb-md-0">Crescimento do Patrimônio Líquido</h5>
+
+                            <div class="d-flex align-items-center">
+                                <div class="btn-group btn-group-sm me-3 shadow-sm" role="group" id="botoesFiltroTempo">
+                                    <button type="button" class="btn btn-secondary active" onclick="filtrarEvolucaoTempo(6, this)">6M</button>
+                                    <button type="button" class="btn btn-outline-secondary" onclick="filtrarEvolucaoTempo(12, this)">1 Ano</button>
+                                    <button type="button" class="btn btn-outline-secondary" onclick="filtrarEvolucaoTempo(24, this)">2 Anos</button>
+                                    <button type="button" class="btn btn-outline-secondary" onclick="filtrarEvolucaoTempo(0, this)">Máx</button>
+                                </div>
+                                <span class="badge bg-success rounded-pill px-3 py-2 fw-bold shadow-sm">Atual: R$ @Model.PatrimonioTotalReal.ToString("N2")</span>
+                            </div>
                         </div>
 
                         <div style="height: 280px; position: relative;" class="mb-2">
@@ -199,6 +209,40 @@
 </style>
 
 <script>
+    // --- VARIÁVEIS GLOBAIS PARA O FILTRO DO GRÁFICO 1 ---
+    let chartEvolucao = null;
+    let fullLabelsEvolucao = [];
+    let fullDadosEvolucao = [];
+
+    // Função de filtro chamada pelos botões
+    function filtrarEvolucaoTempo(meses, botaoClicado) {
+        if (!chartEvolucao) return;
+
+        // Atualiza o estilo visual dos botões
+        const botoes = document.querySelectorAll('#botoesFiltroTempo button');
+        botoes.forEach(btn => {
+            btn.classList.remove('btn-secondary', 'active');
+            btn.classList.add('btn-outline-secondary');
+        });
+        botaoClicado.classList.remove('btn-outline-secondary');
+        botaoClicado.classList.add('btn-secondary', 'active');
+
+        // Cria cópias das listas completas
+        let labelsFiltradas = [...fullLabelsEvolucao];
+        let dadosFiltrados = [...fullDadosEvolucao];
+
+        // Se 'meses' for maior que zero e tivermos mais dados que o solicitado, cortamos a lista
+        if (meses > 0 && labelsFiltradas.length > meses) {
+            labelsFiltradas = labelsFiltradas.slice(-meses);
+            dadosFiltrados = dadosFiltrados.slice(-meses);
+        }
+
+        // Atualiza o gráfico com a nova fatia de dados
+        chartEvolucao.data.labels = labelsFiltradas;
+        chartEvolucao.data.datasets[0].data = dadosFiltrados;
+        chartEvolucao.update();
+    }
+
     function calcularNovoPrecoMedio(id, qtdAtual, pmAtual, precoAtual) {
         const inputQtd = document.getElementById(`inputQtdCompra-${id}`);
         const txtAporte = document.getElementById(`txtNovoAporte-${id}`);
@@ -318,8 +362,6 @@
         });
     }
 
-    // CONTROLE GLOBAL DOS GRÁFICOS DO MODAL
-    let chartEvolucao = null;
     let chartProjecao = null;
     let chartRendimentos = null;
 
@@ -327,65 +369,69 @@
         const modalElement = document.getElementById('modalRendimentosERebalanceamento');
         if (!modalElement) return;
 
-        // Dispara a renderização sincronizada quando o modal terminar de abrir na tela
         modalElement.addEventListener('shown.bs.modal', function () {
 
-            // --- GRÁFICO 1: EVOLUÇÃO PATRIMONIAL ---
-            const canvasEvolucao = document.getElementById('chartEvolucaoPatrimonial');
-            if (canvasEvolucao) {
-                let labelsEvolucao = @Html.Raw(Json.Serialize(ViewBag.HistoricoEvolucaoLabels)) || [];
-                let dadosEvolucao = @Html.Raw(Json.Serialize(ViewBag.HistoricoEvolucaoValores)) || [];
+    const canvasEvolucao = document.getElementById('chartEvolucaoPatrimonial');
+    if (canvasEvolucao) {
+        if (fullLabelsEvolucao.length === 0) {
+            fullLabelsEvolucao = @Html.Raw(Json.Serialize(ViewBag.HistoricoEvolucaoLabels)) || [];
+            fullDadosEvolucao = @Html.Raw(Json.Serialize(ViewBag.HistoricoEvolucaoValores)) || [];
 
-                labelsEvolucao.reverse();
-                dadosEvolucao.reverse();
+            fullLabelsEvolucao.reverse();
+            fullDadosEvolucao.reverse();
 
-                if (labelsEvolucao.length === 1) {
-                    labelsEvolucao = ['Início', labelsEvolucao[0]];
-                    dadosEvolucao = [dadosEvolucao[0], dadosEvolucao[0]];
-                } else if (labelsEvolucao.length === 0) {
-                    labelsEvolucao = ['Início', new Date().toLocaleDateString('pt-BR', { month: '2-digit', year: 'numeric' })];
-                    dadosEvolucao = [@Model.PatrimonioTotalReal, @Model.PatrimonioTotalReal];
-                }
+            if (fullLabelsEvolucao.length === 1) {
+                fullLabelsEvolucao = ['Início', fullLabelsEvolucao[0]];
+                fullDadosEvolucao = [fullDadosEvolucao[0], fullDadosEvolucao[0]];
+            } else if (fullLabelsEvolucao.length === 0) {
+                fullLabelsEvolucao = ['Início', new Date().toLocaleDateString('pt-BR', { month: '2-digit', year: 'numeric' })];
+                fullDadosEvolucao = [@Model.PatrimonioTotalReal, @Model.PatrimonioTotalReal];
+            }
+        }
 
-                const ctxEvolucao = canvasEvolucao.getContext('2d');
-                if (chartEvolucao) chartEvolucao.destroy();
+        const ctxEvolucao = canvasEvolucao.getContext('2d');
+        if (chartEvolucao) chartEvolucao.destroy();
 
-                chartEvolucao = new Chart(ctxEvolucao, {
-                    type: 'line',
-                    data: {
-                        labels: labelsEvolucao,
-                        datasets: [{
-                            label: 'Patrimônio Líquido (R$)',
-                            data: dadosEvolucao,
-                            borderColor: '#0d6efd',
-                            backgroundColor: 'rgba(13, 110, 253, 0.1)',
-                            fill: true,
-                            tension: 0.3,
-                            borderWidth: 3,
-                            pointBackgroundColor: '#0d6efd',
-                            pointRadius: 4
-                        }]
-                    },
-                    options: {
-                        responsive: true,
-                        maintainAspectRatio: false,
-                        plugins: {
-                            legend: { display: false },
-                            tooltip: {
-                                callbacks: {
-                                    label: (context) => 'Saldo: ' + new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(context.raw)
-                                }
-                            }
-                        },
-                        scales: {
-                            y: {
-                                beginAtZero: false,
-                                ticks: { callback: (v) => 'R$ ' + v.toLocaleString('pt-BR') }
-                            }
+        let mesesPadrao = 12;
+        let labelsIniciais = fullLabelsEvolucao.length > mesesPadrao ? fullLabelsEvolucao.slice(-mesesPadrao) : [...fullLabelsEvolucao];
+        let dadosIniciais = fullDadosEvolucao.length > mesesPadrao ? fullDadosEvolucao.slice(-mesesPadrao) : [...fullDadosEvolucao];
+
+        chartEvolucao = new Chart(ctxEvolucao, {
+            type: 'line',
+            data: {
+                labels: labelsIniciais,
+                datasets: [{
+                    label: 'Patrimônio Líquido (R$)',
+                    data: dadosIniciais,
+                    borderColor: '#0d6efd',
+                    backgroundColor: 'rgba(13, 110, 253, 0.1)',
+                    fill: true,
+                    tension: 0.3,
+                    borderWidth: 3,
+                    pointBackgroundColor: '#0d6efd',
+                    pointRadius: 4
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: { display: false },
+                    tooltip: {
+                        callbacks: {
+                            label: (context) => 'Saldo: ' + new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(context.raw)
                         }
                     }
-                });
+                },
+                scales: {
+                    y: {
+                        beginAtZero: false,
+                        ticks: { callback: (v) => 'R$ ' + v.toLocaleString('pt-BR') }
+                    }
+                }
             }
+        });
+    }
 
             // --- GRÁFICO 2: PROJEÇÃO FUTURA ---
             const canvasProjecao = document.getElementById('chartProjecaoFutura');
@@ -439,7 +485,7 @@
                 });
             }
 
-            // --- GRÁFICO 3: RENDIMENTOS DE INVESTIMENTOS (REDA FIXA VS RENDA VARIÁVEL) ---
+            // --- GRÁFICO 3: RENDIMENTOS DE INVESTIMENTOS ---
             const canvasRendimentos = document.getElementById('chartRendimentosInvestimentos');
             if (canvasRendimentos) {
                 const labelsPassado = @Html.Raw(Json.Serialize(ViewBag.RendimentosLabelsPassado)) || [];

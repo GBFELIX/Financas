@@ -1,7 +1,6 @@
 ﻿@model CarteiraTotalViewModel
 
 <div class="modal fade" id="modalRadarAporte" tabindex="-1" aria-hidden="true">
-    @* Usamos modal-xl para ter espaço para os 5 quadrados *@
     <div class="modal-dialog modal-dialog-centered modal-xl">
         <div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden">
             <div class="modal-header bg-warning border-0 py-3">
@@ -25,17 +24,14 @@
 
                 @if (Model.SugestoesAporte != null && Model.SugestoesAporte.Any())
                 {
-                    // Força a matemática da sobra do mês como decimal puro no topo
                     decimal sobraMes = Model.EntradasMesCorrente - Model.SaidasMesCorrente;
 
                     <div class="d-flex flex-wrap gap-3 justify-content-start">
                         @foreach (var item in Model.SugestoesAporte)
                         {
-                            // CORREÇÃO 1: Garante que o preço atual seja tratado como decimal para não quebrar a divisão no C#
                             decimal precoAtivo = (decimal)item.PrecoAtual;
                             int qtdPossivel = precoAtivo > 0 ? (int)(sobraMes / precoAtivo) : 0;
 
-                            @* Largura calculada: (100% / 5) - compensação do gap *@
                             <div class="card border-0 bg-light rounded-4 hover-shadow transition text-center p-2"
                                  style="flex: 0 0 calc(20% - 1rem); min-width: 180px; aspect-ratio: 1 / 1;">
 
