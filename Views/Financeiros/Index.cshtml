@@ -5,14 +5,12 @@
 }
 
 <div class="container mt-4">
-    @* Cabeçalho e Filtros Otimizados *@
     <div class="d-flex justify-content-between align-items-center mb-4">
         <div>
             <h1 class="fw-bold mb-0 text-dark">Controle de Gastos</h1>
             <p class="text-muted"><i class="bi bi-calendar3 me-2"></i>Planejamento @Model.AnoAtual</p>
         </div>
         @{
-            // Lógica para calcular meses e anos vizinhos
             var mesAnterior = Model.MesAtual == 1 ? 12 : Model.MesAtual - 1;
             var anoParaMesAnterior = Model.MesAtual == 1 ? Model.AnoAtual - 1 : Model.AnoAtual;
 
@@ -41,12 +39,9 @@
                 </select>
                 <input type="number" name="ano" class="form-control form-control-sm border-0 bg-transparent fw-bold"
                        value="@Model.AnoAtual" style="width: 80px;" onchange="this.form.submit()" />
-
-                @* O botão de filtrar ainda existe, mas adicionei o "onchange" acima para ser automático *@
                 <button type="submit" class="btn btn-sm btn-dark px-3 rounded-pill d-none d-md-block">Filtrar</button>
             </form>
 
-            @* Seta para Avançar *@
             <a asp-action="Index" asp-route-mes="@proximoMes" asp-route-ano="@anoParaProximoMes" asp-route-visao="@ViewBag.VisaoAtual"
                class="btn btn-outline-secondary btn-sm rounded-circle d-flex align-items-center justify-content-center"
                style="width: 32px; height: 32px;" title="Próximo Mês">
@@ -378,106 +373,8 @@
 @await Html.PartialAsync("_ModalSimuladorAporte", Model)
 @await Html.PartialAsync("_ModalResumoDespesas", Model)
 @await Html.PartialAsync("_ModalSimularGasto", Model)
+@await Html.PartialAsync("_NovoLancamento", Model)
 
-<div class="modal fade" id="modalNovoLancamento" tabindex="-1" aria-hidden="true">
-    <div class="modal-dialog">
-        <div class="modal-content border-0 shadow-lg rounded-4">
-            <div class="modal-header bg-dark text-white rounded-top-4">
-                <h5 class="modal-title fw-bold"><i class="bi bi-plus-circle me-2"></i>Adicionar Lançamento</h5>
-                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
-            </div>
-            <form asp-action="Create" method="post" asp-route-visao="@ViewBag.VisaoAtual">
-                <div class="modal-body p-4">
-                    <div class="mb-3">
-                        <label name="Dono" class="form-label">Quem é o dono deste lançamento?</label>
-                        <select name="Dono" class="form-select">
-                            <option value="Gabriel" selected="@(ViewBag.VisaoAtual == "Gabriel")">Gabriel</option>
-                            <option value="Ela" selected="@(ViewBag.VisaoAtual == "Ela")">Suely</option>
-                            <option value="Casal" selected="@(ViewBag.VisaoAtual == "Casal")">Nosso</option>
-                        </select>
-                    </div>
-                    <div class="mb-3">
-                        <label class="form-label fw-bold">Tipo de Fluxo</label>
-                        <select id="selectTipoFluxo" name="Tipo" class="form-select rounded-3" required>
-                            <option value="Despesa">Saída (Gasto)</option>
-                            <option value="Entrada">Entrada (Ganho)</option>
-                        </select>
-                    </div>
-
-                    <div id="secaoSugestoes" class="mb-3 d-none animate__animated animate__fadeIn">
-                        <label class="form-label small fw-bold text-muted text-uppercase">Preenchimento Rápido</label>
-                        <div class="d-flex flex-wrap gap-2">
-                            <button type="button" class="btn btn-sm btn-outline-success rounded-pill" onclick="preencher('Salário do dia 15', 1137.00, 'Salário', 15, 'Pagamento')">Salário (Dia 15)</button>
-                            <button type="button" class="btn btn-sm btn-outline-success rounded-pill" onclick="preencher('Salário do dia 30', 1340.00, 'Salário', 30, 'Pagamento')">Salário (Dia 30)</button>
-                            <button type="button" class="btn btn-sm btn-outline-warning rounded-pill" onclick="preencher('PPR / Bônus', 6000.00, 'Salário', 01, 'Pagamento')">PPR</button>
-                            <button type="button" class="btn btn-sm btn-outline-primary rounded-pill" onclick="preencher('13º Salário', 1420.00, 'Salário', 30, 'Pagamento')">13º 1º parcela</button>
-                            <button type="button" class="btn btn-sm btn-outline-primary rounded-pill" onclick="preencher('Ajuda facul', 226.00, 'Salário', 10, 'Pix')">Ajuda facul</button>
-                            <button type="button" class="btn btn-sm btn-outline-primary rounded-pill" onclick="preencher('Férias', 3400.00, 'Salário', 30, 'Pagamento')">Férias</button>
-
-                            <button type="button" class="btn btn-sm btn-outline-info rounded-pill" onclick="preencherComData('Rendimento Automático Renda Variável', 0, 'Investimento', 30, 'Pix')">Proventos RV</button>
-                        </div>
-                    </div>
-
-                    <div class="mb-3">
-                        <label class="form-label fw-bold">O que é? (Descrição)</label>
-                        <input type="text" name="Descricao" class="form-control rounded-3" placeholder="Ex: Supermercado, Salário, Internet" required />
-                    </div>
-
-                    <div class="row">
-                        <div class="col-md-6 mb-3">
-                            <label class="form-label fw-bold">Valor Total (R$)</label>
-                            <input name="Valor" class="form-control rounded-3" type="text" placeholder="0,00" required />
-                        </div>
-                        <div class="col-md-6 mb-3">
-                            <label class="form-label fw-bold">Nº de Parcelas</label>
-                            <input name="numParcelas" class="form-control rounded-3" type="number" value="1" min="1" />
-                            <div class="form-text text-info small"><i class="bi bi-info-circle"></i> Para compras em 1x, deixe 1.</div>
-                        </div>
-                    </div>
-
-                    <div class="row">
-                        <div class="col-md-6 mb-3">
-                            <label class="form-label fw-bold">Data</label>
-                            <input type="date" name="Data" class="form-control rounded-3" value="@DateTime.Now.ToString("yyyy-MM-dd")" required />
-                        </div>
-                        <div class="col-md-6 mb-3">
-                            <label class="form-label fw-bold">Categoria</label>
-                            <select name="Categoria" class="form-select rounded-3">
-                                <option value="Salário">Salário</option>
-                                <option value="Moradia">Moradia</option>
-                                <option value="Alimentação">Alimentação</option>
-                                <option value="Transporte">Transporte</option>
-                                <option value="Lazer">Lazer</option>
-                                <option value="Investimento">Investimento</option>
-                                <option value="Roupas/Shopping">Roupas/Shopping</option>
-                                <option value="Estudos">Estudos</option>
-                                <option value="Eletrônicos">Eletrônicos</option>
-                                <option value="Serviços">Serviços</option>
-                                <option value="Farmácia">Farmácia</option>
-                                <option value="Estudos">Estudos</option>
-                                <option value="Outros">Outros</option>
-                            </select>
-                        </div>
-                    </div>
-
-                    <div class="mb-0">
-                        <label class="form-label fw-bold">Método de Pagamento</label>
-                        <select name="Pagamento" class="form-select rounded-3">
-                            <option value="Pix">Pix / Dinheiro</option>
-                            <option value="Cartão Crédito">Cartão de Crédito</option>
-                            <option value="Cartão Débito">Cartão de Débito</option>
-                            <option value="Pagamento">Pagamento</option>
-                        </select>
-                    </div>
-                </div>
-                <div class="modal-footer border-0 p-4 pt-0">
-                    <button type="button" class="btn btn-light rounded-pill px-4" data-bs-dismiss="modal">Cancelar</button>
-                    <button type="submit" class="btn btn-primary rounded-pill px-4 fw-bold">Salvar Lançamento</button>
-                </div>
-            </form>
-        </div>
-    </div>
-</div>
 
 <script>
         console.log("Script de monitoramento carregado!");
@@ -627,13 +524,13 @@
         if (chartRF) chartRF.destroy();
 
         chartRF = new Chart(ctx, {
-            type: 'bar', // Formato em barras fica excelente para visualizar rendimentos mensais fixos
+            type: 'bar', 
             data: {
                 labels: labels,
                 datasets: [{
                     label: 'Rendimento Líquido Estimado (R$)',
                     data: dadosRendimento,
-                    backgroundColor: '#198754', // Verde correspondente ao card de entradas
+                    backgroundColor: '#198754', 
                     borderRadius: 6,
                     borderSkipped: false
                 }]
@@ -654,14 +551,12 @@
         });
     }
 
-    // Monitora a abertura do modal e a troca de abas para renderizar o gráfico sem sumir ou quebrar proporção
     document.addEventListener("DOMContentLoaded", function () {
         const modalGanhos = document.getElementById('modalDetalheGanhos');
         if (modalGanhos) {
             modalGanhos.addEventListener('shown.bs.modal', renderizarGraficoRF);
         }
 
-        // Corrige bug do Chart.js caso o usuário mude de aba e volte
         const botaoTabRF = document.getElementById('rf-tab');
         if (botaoTabRF) {
             botaoTabRF.addEventListener('shown.bs.tab', renderizarGraficoRF);

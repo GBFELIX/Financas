@@ -119,7 +119,7 @@
                             })
                             .OrderByDescending(x => x.Total)
                             .ToList();
-                        }
+
                             <div class="text-center py-4 text-muted">
                                 <i class="bi bi-credit-card fs-2 d-block mb-2"></i>
                                 Nenhuma forma de pagamento mapeada nas despesas.
@@ -131,12 +131,11 @@
             </div>
 
             @{
-                // Calcula a soma de tudo que tem a categoria "Investimento" (com proteção contra null)
                 decimal totalInvestimentos = Model.Lancamentos?
                 .Where(x => x.Categoria == "Investimento")
+                .Where(x => x.Tipo == "Despesa")
                 .Sum(x => x.Valor) ?? 0;
 
-                // Subtrai os investimentos do total geral
                 decimal despesasSemInvestimentos = Model.TotalDespesas - totalInvestimentos;
             }
 
@@ -155,5 +154,6 @@
                     </div>
                 </div>
             </div>
+        </div>
     </div>
 </div>
