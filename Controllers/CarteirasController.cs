@@ -245,9 +245,6 @@ namespace Acoes_Fiis.Controllers
                 viewModel.SugestaoAporteJustificativa = "Adicione ativos e configure suas metas para ativar a inteligência de rebalanceamento automático.";
             }
 
-
-
-            // O resto do código que popula o ViewModel continua igual:
             viewModel.ListaTickersAcoes = acoesNaCarteira.OrderBy(x => x.TipoAcao).ThenBy(x => x.Ticker).ToList();
             viewModel.ListaTickersFiis = fiisNaCarteira.OrderBy(x => x.Segmento).ThenBy(x => x.Ticker).ToList();
             viewModel.ListaTickersGerais = geraisNaCarteira.OrderBy(x => x.ClasseAtivo).ThenBy(x => x.Ticker).ToList();
@@ -256,7 +253,6 @@ namespace Acoes_Fiis.Controllers
         }
         private decimal CalcularRendimentoCaixinhaCorrente(decimal saldoFinanceiroAteHoje, Parametro? parametro, CarteiraTotalViewModel viewModel, List<Financeiro> financeiroData, DateTime agora)
         {
-            // 1. Identifica o nome exato do nó de rendimento do mês atual
             string sufixoMesAno = agora.ToString("MM/yyyy");
             string descricaoRendimentoNode = $"Rendimento Automático Caixinhas - {sufixoMesAno}";
 
@@ -268,7 +264,6 @@ namespace Acoes_Fiis.Controllers
                                                  + viewModel.RendaFixaMensalLiquida
                                                  + rendimentoAcumuladoAteHoje;
 
-            // Retorna o valor acumulado para quem chamou o método
             return rendimentoAcumuladoAteHoje;
         }
         private async Task CarregarModulosPainelFinanceiro(decimal totalRF, decimal totalFIIs, decimal totalAcoes, decimal patrimonioTotalReal, string visao)
@@ -812,6 +807,7 @@ namespace Acoes_Fiis.Controllers
 
         }
 
+        #region comprar ação
         [HttpPost]
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> ComprarAtivo(int id, int quantidadeComprada, string visao)
@@ -846,7 +842,7 @@ namespace Acoes_Fiis.Controllers
             ativo.Quantidade += quantidadeComprada;
 
             ativo.PrecoMedio = ativo.Quantidade > 0
-                ? (custoTotalAntigo + valorTotalAporte) / ativo.Quantidade
+                ? Math.Round((custoTotalAntigo + valorTotalAporte) / ativo.Quantidade, 4)
                 : precoExecucao;
 
             _context.Update(ativo);
@@ -878,6 +874,7 @@ namespace Acoes_Fiis.Controllers
 
             return RedirectToAction("Index", new { visao = visao });
         }
+        #endregion
 
         #region Processar Carrinho
 
@@ -1409,7 +1406,7 @@ namespace Acoes_Fiis.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> AtulizarRendaFixa(int id, string novoMontante, string novaTaxa, string visao)
+        public async Task<IActionResult> AtualizarRendaFixa(int id, string novoMontante, string novaTaxa, string visao)
         {
             if (string.IsNullOrEmpty(visao)) visao = "Gabriel";
 

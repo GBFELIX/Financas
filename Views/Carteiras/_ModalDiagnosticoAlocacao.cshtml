@@ -229,7 +229,7 @@
                         {
                                 Ticker = g.Key,
                                 TickerExibicao = g.Key.Replace(".SA", "").Replace("-USD", "").Replace("=X", ""),
-                                ValorTotal = g.Sum(x => (decimal)x.Quantidade * x.PrecoMedio)
+                                ValorTotal = g.Sum(x => (decimal)x.Quantidade * (x.PrecoAtual > 0 ? x.PrecoAtual : x.PrecoMedio))
                         })
                         .Where(x => x.ValorTotal > 0)
                         .ToList();

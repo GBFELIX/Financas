@@ -122,7 +122,6 @@
         .tracking-wide {
             letter-spacing: 0.3px;
         }
-        /* Deixa o hover das opções do menu mais limpo e arredondado */
         .dropdown-item:hover {
             background-color: #f8f9fa;
         }
@@ -178,7 +177,6 @@
         </div>  @* Card 2: Rendimentos Mensais *@
 
         @{
-            // Matemática rápida de cobertura sem pesar o HTML
             decimal proventoMensalEstimado = Model.ProventoAnualEstimado / 12m;
             decimal divisorSaidas = Model.SaidasMesCorrente > 0 ? Model.SaidasMesCorrente : 1m;
             double percentualCobertura = (double)(proventoMensalEstimado / divisorSaidas) * 100;
@@ -710,19 +708,27 @@
                         <input type="hidden" name="Dono" value="@ViewBag.VisaoAtual" />
 
                         <div class="row g-3 mb-3">
-                            <div class="col-md-6">
+                            <div class="col-md-4">
                                 <label class="form-label fw-bold small text-muted text-uppercase">Quantidade</label>
                                 <div class="input-group">
                                     <span class="input-group-text bg-light border-secondary-subtle text-secondary"><i class="bi bi-hash"></i></span>
-                                    <input type="number" name="quantidade" class="form-control border-secondary-subtle fw-semibold" placeholder="0" min="1" required />
+                                    <input type="number" id="inputModalQuantidade" name="quantidade" class="form-control border-secondary-subtle fw-semibold" placeholder="0" min="1" required />
                                 </div>
                             </div>
 
-                            <div class="col-md-6">
-                                <label class="form-label fw-bold small text-muted text-uppercase">Preço Médio de Execução</label>
+                            <div class="col-md-4">
+                                <label class="form-label fw-bold small text-muted text-uppercase">Preço Médio</label>
                                 <div class="input-group">
                                     <span class="input-group-text bg-light border-secondary-subtle text-success fw-bold">R$</span>
-                                    <input type="text" name="precoMedio" step="0.01" min="0.01" class="form-control border-secondary-subtle fw-semibold" placeholder="0,00" required />
+                                    <input type="text" id="inputModalPrecoMedio" name="precoMedio" step="0.01" min="0.01" class="form-control border-secondary-subtle fw-semibold" placeholder="0,00" required />
+                                </div>
+                            </div>
+
+                            <div class="col-md-4">
+                                <label class="form-label fw-bold small text-muted text-uppercase">Total da Compra</label>
+                                <div class="input-group">
+                                    <span class="input-group-text bg-light border-secondary-subtle text-primary fw-bold">R$</span>
+                                    <input type="text" id="inputModalTotalCompra" class="form-control border-secondary-subtle fw-bold text-primary bg-light" placeholder="0,00" readonly />
                                 </div>
                             </div>
                         </div>

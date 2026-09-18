@@ -85,7 +85,7 @@ namespace Acoes_Fiis.Controllers
                     item.VPA = dadosAtualizados.VPA;
                     item.LPA = dadosAtualizados.LPA;
                     item.Roe = dadosAtualizados.Roe;
-                    item.DividendYield = dadosAtualizados.DividendYield;
+                    //item.DividendYield = dadosAtualizados.DividendYield;
 
                     item.RegularMarketOpen = dadosAtualizados.RegularMarketOpen;
                     item.RegularMarketPreviousClose = dadosAtualizados.RegularMarketPreviousClose;
