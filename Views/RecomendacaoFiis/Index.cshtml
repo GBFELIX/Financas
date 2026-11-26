@@ -254,14 +254,9 @@
                             
                         <td>
                             @{
-                                string rec = "Aguardar";
-                                string cor = "bg-secondary";
-
-                                if (pvp > 0 && pvp < 0.98m) { rec = "Compra"; cor = "bg-success"; }
-                                else if (pvp >= 0.98m && pvp <= 1.05m) { rec = "Manter"; cor = "bg-primary"; }
-                                else if (pvp > 1.05m) { rec = "Venda / Caro"; cor = "bg-danger"; }
+                                var avaliacao = Acoes_Fiis.Services.AvaliacaoAtivo.Fii(item.PrecoAtual, item.VPA);
                             }
-                            <span class="badge @cor">@rec</span>
+                            <span class="badge bg-@avaliacao.Cor">@avaliacao.Rotulo</span>
                         </td>
                         <td>
                             <div class="btn-group">

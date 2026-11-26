@@ -233,6 +233,7 @@ async function salvarPlanejamento(event) {
     try {
         const resposta = await fetch('/Carteiras/AdicionarPlanejamento', {
             method: 'POST',
+            headers: { 'RequestVerificationToken': document.querySelector('input[name="__RequestVerificationToken"]').value },
             body: dados
         });
         const result = await resposta.json();
@@ -258,7 +259,10 @@ async function marcarComoComprado(id) {
     if(!confirm("Confirmar que este ativo já foi comprado? Ele sairá do radar.")) return;
 
     try {
-        const resposta = await fetch(`/Carteiras/ConcluirPlanejamento?id=${id}`, { method: 'POST' });
+        const resposta = await fetch(`/Carteiras/ConcluirPlanejamento?id=${id}`, {
+            method: 'POST',
+            headers: { 'RequestVerificationToken': document.querySelector('input[name="__RequestVerificationToken"]').value }
+        });
         const result = await resposta.json();
 
         if (result.sucesso) {

@@ -74,9 +74,19 @@
                         </div>
                     </div>
                 </div>
-                <div class="modal-footer">
+                <div class="modal-footer flex-wrap">
+                    @if (Model.GrupoParcelas.HasValue)
+                    {
+                        <div class="w-100 small text-muted"><i class="bi bi-layers me-1"></i>Este lançamento faz parte de uma compra parcelada.</div>
+                        <button type="submit" class="btn btn-outline-warning btn-sm"
+                                formaction="@Url.Action("ExcluirParcelamento", new { grupo = Model.GrupoParcelas, modo = "futuras", mes = Model.Data.Month, ano = Model.Data.Year, visao = ViewBag.VisaoAtual })"
+                                onclick="return confirm('Cancelar todas as parcelas futuras desta compra?');">Cancelar parcelas futuras</button>
+                        <button type="submit" class="btn btn-outline-danger btn-sm"
+                                formaction="@Url.Action("ExcluirParcelamento", new { grupo = Model.GrupoParcelas, modo = "todas", mes = Model.Data.Month, ano = Model.Data.Year, visao = ViewBag.VisaoAtual })"
+                                onclick="return confirm('Excluir a compra inteira, com todas as parcelas já lançadas?');">Excluir compra inteira</button>
+                    }
                     <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button>
-                    <button type="submit" class="btn btn-danger">Deletar</button>
+                    <button type="submit" class="btn btn-danger">Deletar @(Model.GrupoParcelas.HasValue ? "só esta" : "")</button>
                 </div>
             </form>
         </div>

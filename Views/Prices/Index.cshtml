@@ -1,104 +1,150 @@
-﻿@model IEnumerable<Acoes_Fiis.Models.Price>
+﻿@using Acoes_Fiis.Services
+@model IEnumerable<Acoes_Fiis.Models.Price>
 
 @{
     ViewData["Title"] = "Financiamento";
     var visao = ViewBag.VisaoAtual as string ?? "Gabriel";
+    var resumos = (Dictionary<int, ResumoFinanciamento>)(ViewBag.Resumos ?? new Dictionary<int, ResumoFinanciamento>());
+
+    decimal saldoTotal = resumos.Values.Sum(r => r.SaldoAtual);
+    decimal proximasTotal = resumos.Values.Sum(r => r.ProximaParcela?.ValorParcela ?? 0);
+    decimal economiaTotal = resumos.Values.Sum(r => r.EconomiaJuros);
 }
 
-<div class="d-flex justify-content-between align-items-center mb-4">
-    <h1 class="display-6 fw-bold text-dark">Meus Financiamentos (Tabela Price)</h1>
-    <p class="mb-0">
-        <a asp-action="Create" asp-route-visao="@visao" class="btn btn-primary shadow-sm rounded-pill px-3">
-            <i class="bi bi-plus-circle me-1"></i> Novo Financiamento
-        </a>
-    </p>
-</div>
+<style>
+    .fin-card { background: var(--app-surface, var(--bs-body-bg)); border: 1px solid var(--bs-border-color-translucent); border-radius: 1rem; }
+    .fin-card.kpi { padding: 1.1rem 1.25rem; }
+    .fin-card .rotulo { font-size: .7rem; letter-spacing: .06em; text-transform: uppercase; font-weight: 700; color: var(--bs-secondary-color); }
+    .fin-card .valor { font-size: 1.6rem; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.2; }
+    .cenario { transition: transform .15s ease, box-shadow .15s ease; }
+    .cenario:hover { transform: translateY(-2px); box-shadow: 0 .6rem 1.2rem rgba(0, 0, 0, .15); }
+    .cenario .mini { font-size: .7rem; text-transform: uppercase; letter-spacing: .05em; color: var(--bs-secondary-color); font-weight: 700; }
+    .cenario .num { font-weight: 700; font-variant-numeric: tabular-nums; }
+</style>
 
-<div class="card shadow-sm rounded-4 overflow-hidden border-0">
-    <div class="card-body p-0">
-        <div class="table-responsive">
-            <table class="table table-hover align-middle mb-0">
-                <thead class="table-dark">
-                    <tr>
-                        <th class="ps-3">Imóvel</th>
-                        <th>Entrada</th>
-                        <th>Juros (Ano)</th>
-                        <th class="text-center">Prazo</th>
-                        <th class="text-center">Início do Financiamento</th>
-                        <th>Extra/Mês</th>
-                        <th>Prestação</th>
-                        <th class="text-center pe-3">Ações</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @foreach (var item in Model)
-                    {
-                        <tr>
-                            <td class="fw-bold text-success ps-3">
-                                @item.ValorImovel.ToString("C2")
-                            </td>
-                            <td>
-                                @item.ValorEntrada.ToString("C2")
-                            </td>
-                            <td>
-                                @item.TaxaJurosAnual.ToString("N2")%
-                            </td>
-                            <td class="text-center">
-                                @item.PrazoMeses <span class="text-muted small">meses</span>
-                            </td>
-                            <td class="text-center">
-                                @item.DataInicio.ToString("MM/yyyy")
-                            </td>
-                            <td class="text-danger">
-                                @(item.AporteExtraMensal.HasValue? item.AporteExtraMensal.Value.ToString("C2") : "-")
-                            </td>
-                            <td class="fw-semibold text-dark">
-                                @item.ValorPrestação
-                            </td>
-                            <td class="text-center pe-3">
-                                <div class="btn-group shadow-sm rounded-3" role="group" aria-label="Ações da Simulação">
-                                    <!-- Editar -->
-                                    <a asp-action="Edit"
-                                       asp-route-id="@item.Id"
-                                       asp-route-visao="@visao"
-                                       class="btn btn-sm btn-outline-secondary d-inline-flex align-items-center gap-1"
-                                       title="Editar Cenário">
-                                        <i class="bi bi-pencil-square"></i>
-                                        <span class="d-none d-md-inline">Editar</span>
-                                    </a>
-
-                                    <!-- Ver Amortização -->
-                                    <a asp-action="Details"
-                                       asp-route-id="@item.Id"
-                                       asp-route-visao="@visao"
-                                       class="btn btn-sm btn-info text-white d-inline-flex align-items-center gap-1"
-                                       title="Evolução do Saldo Devedor">
-                                        <i class="bi bi-calculator"></i>
-                                        <span class="d-none d-md-inline">Amortização</span>
-                                    </a>
-
-                                    <!-- Excluir -->
-                                    <a asp-action="Delete"
-                                       asp-route-id="@item.Id"
-                                       asp-route-visao="@visao"
-                                       class="btn btn-sm btn-outline-danger d-inline-flex align-items-center gap-1"
-                                       title="Excluir Permanentemente">
-                                        <i class="bi bi-trash"></i>
-                                        <span class="d-none d-md-inline">Excluir</span>
-                                    </a>
-                                </div>
-                            </td>
-                        </tr>
-                    }
-                </tbody>
-            </table>
-        </div>
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+    <div>
+        <h3 class="fw-bold mb-0"><i class="bi bi-house-door text-primary me-2"></i>Financiamentos</h3>
+        <small class="text-muted">Tabela Price com TR · visão <strong>@(visao == "Ela" ? "Suely" : visao)</strong></small>
     </div>
+    <a asp-action="Create" asp-route-visao="@visao" class="btn btn-primary shadow-sm rounded-pill px-4 fw-semibold">
+        <i class="bi bi-plus-circle me-1"></i> Novo financiamento
+    </a>
 </div>
 
 @if (!Model.Any())
 {
-    <div class="alert alert-info mt-3 text-center border-0 rounded-3 shadow-sm">
-        <i class="bi bi-info-circle me-1"></i> Nenhuma simulação cadastrada. Comece criando uma nova!
+    <div class="fin-card text-center p-5 text-muted">
+        <i class="bi bi-house-add fs-1 d-block mb-2 opacity-50"></i>
+        <strong>Nenhum financiamento cadastrado.</strong><br />
+        <small>Crie um cenário para acompanhar saldo, parcelas e o efeito dos aportes extras.</small>
+    </div>
+}
+else
+{
+    <div class="row g-3 mb-4">
+        <div class="col-12 col-md-4">
+            <div class="fin-card kpi h-100">
+                <div class="rotulo">Saldo devedor hoje</div>
+                <div class="valor text-danger">@saldoTotal.ToString("C2")</div>
+                <small class="text-muted">@Model.Count() @(Model.Count() == 1 ? "contrato" : "contratos")</small>
+            </div>
+        </div>
+        <div class="col-12 col-md-4">
+            <div class="fin-card kpi h-100">
+                <div class="rotulo">Próximas parcelas</div>
+                <div class="valor text-primary">@proximasTotal.ToString("C2")</div>
+                <small class="text-muted">Soma da próxima parcela de cada contrato</small>
+            </div>
+        </div>
+        <div class="col-12 col-md-4">
+            <div class="fin-card kpi h-100">
+                <div class="rotulo">Juros economizados</div>
+                <div class="valor text-success">@economiaTotal.ToString("C2")</div>
+                <small class="text-muted">Graças aos aportes extras configurados</small>
+            </div>
+        </div>
+    </div>
+
+    <div class="row g-3">
+        @foreach (var item in Model)
+        {
+            var r = resumos.TryGetValue(item.Id, out var rr) ? rr : new ResumoFinanciamento();
+            bool quitado = r.Projecao.Count > 0 && r.ParcelasRestantes == 0;
+            string dono = item.Dono == "Ela" ? "Suely" : item.Dono;
+
+            <div class="col-12 col-xl-6">
+                <div class="fin-card cenario p-4 h-100">
+                    <div class="d-flex justify-content-between align-items-start mb-3">
+                        <div>
+                            <div class="rotulo">Imóvel</div>
+                            <div class="valor">@item.ValorImovel.ToString("C2")</div>
+                            <small class="text-muted">
+                                Entrada @item.ValorEntrada.ToString("C2") · @item.TaxaJurosAnual.ToString("N2")% a.a. · @item.PrazoMeses meses
+                            </small>
+                        </div>
+                        <div class="text-end">
+                            <span class="badge text-bg-secondary rounded-pill">@dono</span>
+                            @if (quitado)
+                            {
+                                <span class="badge text-bg-success rounded-pill"><i class="bi bi-patch-check-fill"></i> Quitado</span>
+                            }
+                            else if (r.Projecao.Count > 0 && r.ParcelasPagas == 0)
+                            {
+                                <span class="badge text-bg-info rounded-pill">Aguardando início</span>
+                            }
+                        </div>
+                    </div>
+
+                    <div class="d-flex justify-content-between small mb-1">
+                        <span class="text-muted">@r.ParcelasPagas de @r.Projecao.Count parcelas</span>
+                        <span class="fw-bold">@r.ProgressoPct%</span>
+                    </div>
+                    <div class="progress mb-3" style="height: 8px;" role="progressbar" aria-label="Progresso do financiamento">
+                        <div class="progress-bar bg-success" style="width: @r.ProgressoPct%"></div>
+                    </div>
+
+                    <div class="row g-3 mb-3">
+                        <div class="col-6 col-md-3">
+                            <div class="mini">Saldo hoje</div>
+                            <div class="num text-danger">@r.SaldoAtual.ToString("C2")</div>
+                        </div>
+                        <div class="col-6 col-md-3">
+                            <div class="mini">Próx. parcela</div>
+                            <div class="num">@(r.ProximaParcela != null ? r.ProximaParcela.ValorParcela.ToString("C2") : "—")</div>
+                        </div>
+                        <div class="col-6 col-md-3">
+                            <div class="mini">Quitação</div>
+                            <div class="num">@(r.Quitacao?.ToString("MM/yyyy") ?? "—")</div>
+                        </div>
+                        <div class="col-6 col-md-3">
+                            <div class="mini">Extra/mês</div>
+                            <div class="num text-success">@(item.AporteExtraMensal > 0 ? item.AporteExtraMensal.Value.ToString("C2") : "—")</div>
+                        </div>
+                    </div>
+
+                    @if (r.EconomiaJuros > 0)
+                    {
+                        <div class="small text-success mb-3">
+                            <i class="bi bi-piggy-bank me-1"></i>
+                            Os aportes economizam <strong>@r.EconomiaJuros.ToString("C2")</strong> em juros
+                            @if (r.MesesEconomizados > 0) { <span>e antecipam a quitação em <strong>@r.MesesEconomizados meses</strong></span> }.
+                        </div>
+                    }
+
+                    <div class="d-flex gap-2 border-top pt-3" style="border-color: var(--bs-border-color-translucent) !important;">
+                        <a asp-action="Details" asp-route-id="@item.Id" asp-route-visao="@visao" class="btn btn-sm btn-primary rounded-pill px-3 flex-grow-1">
+                            <i class="bi bi-calculator me-1"></i> Amortização
+                        </a>
+                        <a asp-action="Edit" asp-route-id="@item.Id" asp-route-visao="@visao" class="btn btn-sm btn-outline-secondary rounded-pill px-3" title="Editar cenário">
+                            <i class="bi bi-pencil-square"></i>
+                        </a>
+                        <a asp-action="Delete" asp-route-id="@item.Id" asp-route-visao="@visao" class="btn btn-sm btn-outline-danger rounded-pill px-3" title="Excluir">
+                            <i class="bi bi-trash"></i>
+                        </a>
+                    </div>
+                </div>
+            </div>
+        }
     </div>
 }

@@ -2,178 +2,245 @@
 
 @{
     ViewData["Title"] = "Gestão de Fluxo de Caixa";
+
+    var pt = System.Globalization.CultureInfo.GetCultureInfo("pt-BR");
+    string visaoAtual = ViewBag.VisaoAtual as string ?? "Gabriel";
+    string nomeVisao = visaoAtual == "Ela" ? "Suely" : visaoAtual == "Casal" ? "Casal" : "Gabriel";
+    string nomeMes = pt.TextInfo.ToTitleCase(pt.DateTimeFormat.GetMonthName(Model.MesAtual));
+
+    var mesAnterior = Model.MesAtual == 1 ? 12 : Model.MesAtual - 1;
+    var anoParaMesAnterior = Model.MesAtual == 1 ? Model.AnoAtual - 1 : Model.AnoAtual;
+    var proximoMes = Model.MesAtual == 12 ? 1 : Model.MesAtual + 1;
+    var anoParaProximoMes = Model.MesAtual == 12 ? Model.AnoAtual + 1 : Model.AnoAtual;
+
+    var entradas = Model.Lancamentos.Where(x => x.Tipo == "Entrada").OrderBy(x => x.Data).ToList();
+    var despesasPorCategoria = Model.Lancamentos
+        .Where(x => x.Tipo == "Despesa")
+        .GroupBy(x => string.IsNullOrWhiteSpace(x.Categoria) ? "Outros" : x.Categoria)
+        .OrderBy(g => g.Key)
+        .ToList();
+
+    decimal saldoMes = Model.TotalEntradas - Model.TotalDespesas;
+    bool saldoPositivo = saldoMes >= 0;
 }
 
-<div class="container mt-4">
-    <div class="d-flex justify-content-between align-items-center mb-4">
-        <div>
-            <h1 class="fw-bold mb-0 text-dark">Controle de Gastos</h1>
-            <p class="text-muted"><i class="bi bi-calendar3 me-2"></i>Planejamento @Model.AnoAtual</p>
-        </div>
-        @{
-            var mesAnterior = Model.MesAtual == 1 ? 12 : Model.MesAtual - 1;
-            var anoParaMesAnterior = Model.MesAtual == 1 ? Model.AnoAtual - 1 : Model.AnoAtual;
+<style>
+    .fin-page .kpi-card {
+        --accent: #0d6efd;
+        position: relative;
+        overflow: hidden;
+        border: 1px solid var(--bs-border-color-translucent);
+        border-radius: 1.1rem;
+        background: linear-gradient(145deg, #fff 55%, color-mix(in srgb, var(--accent) 9%, #fff));
+        box-shadow: 0 1px 2px rgba(33, 37, 41, .04);
+        cursor: pointer;
+        transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease;
+    }
+    .fin-page .kpi-card::before {
+        content: ""; position: absolute; inset: 0 0 auto 0; height: 4px; background: var(--accent);
+    }
+    .fin-page .kpi-card::after {
+        content: ""; position: absolute; right: -28px; bottom: -28px; width: 110px; height: 110px;
+        border-radius: 50%; background: var(--accent); opacity: .06; transition: opacity .18s ease, transform .18s ease;
+    }
+    .fin-page .kpi-card:hover {
+        transform: translateY(-3px);
+        box-shadow: 0 .8rem 1.6rem color-mix(in srgb, var(--accent) 18%, transparent);
+        border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+    }
+    .fin-page .kpi-card:hover::after { opacity: .11; transform: scale(1.15); }
+    .fin-page .kpi-card > * { position: relative; z-index: 1; }
+    .fin-page .kpi-entrada { --accent: #198754; }
+    .fin-page .kpi-despesa { --accent: #dc3545; }
+    .fin-page .kpi-casa { --accent: #0dcaf0; }
+    .fin-page .kpi-aporte { --accent: #0d6efd; }
+    .fin-page .kpi-icon {
+        width: 44px; height: 44px; border-radius: .85rem; font-size: 1.2rem;
+        display: inline-flex; align-items: center; justify-content: center;
+    }
+    .fin-page .kpi-foot { border-top: 1px dashed var(--bs-border-color-translucent); padding-top: .6rem; }
+    .fin-page .kpi-label { font-size: .7rem; letter-spacing: .06em; text-transform: uppercase; font-weight: 700; color: #6c757d; }
+    .fin-page .kpi-value { font-size: 1.75rem; font-weight: 800; line-height: 1.15; color: #212529; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+    .fin-page .kpi-foot { font-size: .75rem; color: #6c757d; }
+    .fin-page .panel { border: 1px solid var(--bs-border-color-translucent); border-radius: 1rem; overflow: hidden; background: #fff; }
+    .fin-page .panel-header { padding: .9rem 1.25rem; border-bottom: 1px solid var(--bs-border-color-translucent); }
+    .fin-page .tbl thead th {
+        font-size: .68rem; letter-spacing: .06em; text-transform: uppercase; font-weight: 700;
+        color: #6c757d; background: #f8f9fa; border-bottom: 1px solid #e9ecef; white-space: nowrap; padding: .7rem .75rem;
+    }
+    .fin-page .tbl tbody td { padding: .6rem .75rem; font-variant-numeric: tabular-nums; }
+    .fin-page .tbl tfoot td { background: #f8f9fa; font-weight: 700; padding: .75rem; border-top: 2px solid #e9ecef; }
+    .fin-page .secao-row td {
+        font-size: .72rem; letter-spacing: .08em; text-transform: uppercase; font-weight: 700; padding: .55rem .75rem;
+    }
+    .fin-page .grupo-row td {
+        background: #f8f9fa; font-size: .7rem; letter-spacing: .06em; text-transform: uppercase;
+        font-weight: 700; color: #495057; padding: .4rem .75rem;
+    }
+    .fin-page .lanc-icone {
+        width: 36px; height: 36px; flex: 0 0 36px; border-radius: .65rem;
+        background: #f3f0f9; color: #6f42c1;
+        display: inline-flex; align-items: center; justify-content: center;
+    }
+    .fin-page .pay-method {
+        font-size: .72rem; padding: 2px 8px; border-radius: 6px; background: #fff;
+        display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
+    }
+    .fin-page .nav-mes {
+        display: inline-flex; align-items: center; gap: .25rem; padding: .25rem;
+        background: #fff; border: 1px solid var(--bs-border-color-translucent); border-radius: 999px;
+    }
+    .fin-page .nav-mes .form-select, .fin-page .nav-mes .form-control { border: 0; background-color: transparent; box-shadow: none; font-weight: 700; }
+    .fin-page .empty-state { padding: 2.5rem 1rem; color: #adb5bd; text-align: center; }
+    .fin-page .empty-state i { font-size: 2rem; display: block; margin-bottom: .5rem; }
+    .text-purple { color: #6f42c1 !important; }
+    .bg-purple-subtle { background-color: #f3f0f9 !important; border-color: #d1c4e9 !important; color: #512da8 !important; }
+</style>
 
-            var proximoMes = Model.MesAtual == 12 ? 1 : Model.MesAtual + 1;
-            var anoParaProximoMes = Model.MesAtual == 12 ? Model.AnoAtual + 1 : Model.AnoAtual;
-        }
+<div class="container mt-4 fin-page">
 
+    @* ===== Cabeçalho ===== *@
+    <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4">
         <div class="d-flex align-items-center gap-3">
-            <a asp-action="Index" asp-route-mes="@mesAnterior" asp-route-ano="@anoParaMesAnterior" asp-route-visao="@ViewBag.VisaoAtual"
-               class="btn btn-outline-secondary btn-sm rounded-circle d-flex align-items-center justify-content-center"
-               style="width: 32px; height: 32px;" title="Mês Anterior">
-                <i class="bi bi-chevron-left"></i>
-            </a>
-
-            <form method="get" class="d-flex gap-2 bg-light p-2 rounded shadow-sm border">
-
-                <input type="hidden" name="visao" value="@ViewBag.VisaoAtual" />
-
-                <select name="mes" class="form-select form-select-sm border-0 bg-transparent fw-bold" style="width: 140px;" onchange="this.form.submit()">
-                    @for (int i = 1; i <= 12; i++)
-                    {
-                        <option value="@i" selected="@(Model.MesAtual == i)">
-                            @System.Globalization.DateTimeFormatInfo.CurrentInfo.GetMonthName(i).ToUpper()
-                        </option>
-                    }
-                </select>
-                <input type="number" name="ano" class="form-control form-control-sm border-0 bg-transparent fw-bold"
-                       value="@Model.AnoAtual" style="width: 80px;" onchange="this.form.submit()" />
-                <button type="submit" class="btn btn-sm btn-dark px-3 rounded-pill d-none d-md-block">Filtrar</button>
-            </form>
-
-            <a asp-action="Index" asp-route-mes="@proximoMes" asp-route-ano="@anoParaProximoMes" asp-route-visao="@ViewBag.VisaoAtual"
-               class="btn btn-outline-secondary btn-sm rounded-circle d-flex align-items-center justify-content-center"
-               style="width: 32px; height: 32px;" title="Próximo Mês">
-                <i class="bi bi-chevron-right"></i>
-            </a>
-        </div>
-    </div>
-
-    @* Cards de Resumo Estilo Dashboard *@
-    <div class="row mb-4 g-3">
-        <!-- CARD 1: Entradas / Ganhos -->
-        <div class="col-md-3">
-            <div class="card border-0 bg-success text-white shadow-sm rounded-4 h-100"
-                 data-bs-toggle="modal" data-bs-target="#modalDetalheGanhos"
-                 style="cursor: pointer; transition: transform 0.2s;"
-                 onmouseover="this.style.transform='scale(1.02)'" onmouseout="this.style.transform='scale(1)'">
-                <div class="card-body">
-                    <div class="d-flex justify-content-between mb-2">
-                        <h6 class="small text-uppercase opacity-75 mb-0">Entradas / Ganhos</h6>
-                        <i class="bi bi-arrow-up-right-circle opacity-75 fs-5"></i>
-                    </div>
-                    <h3 class="mb-1 fw-bold">@Model.TotalEntradas.ToString("C2")</h3>
-                    <small class="opacity-75 d-flex align-items-center gap-1" style="font-size: 0.7rem;">
-                        <i class="bi bi-info-circle"></i> Clique para ver histórico e RV
-                    </small>
-                </div>
-            </div>
-        </div>
-        <div class="modal fade" id="modalDetalheGanhos" tabindex="-1" aria-hidden="true">
-            @await Html.PartialAsync("Details", Model)
-        </div>
-
-        <!-- CARD 2: Despesas -->
-        <div class="col-md-3">
-            <div class="card border-0 bg-danger text-white shadow-sm rounded-4 h-100"
-                 data-bs-toggle="modal" data-bs-target="#modalResumoDespesas"
-                 style="cursor: pointer; transition: transform 0.2s;"
-                 onmouseover="this.style.transform='scale(1.02)'" onmouseout="this.style.transform='scale(1)'">
-                <div class="card-body">
-                    <div class="d-flex justify-content-between mb-2">
-                        <h6 class="small text-uppercase opacity-75 mb-0">Despesas</h6>
-                        <i class="bi bi-arrow-down-left-circle opacity-75 fs-5"></i>
-                    </div>
-                    <h3 class="mb-1 fw-bold">@Model.TotalDespesas.ToString("C2")</h3>
-                    <small class="opacity-75 d-flex align-items-center gap-1" style="font-size: 0.7rem;">
-                        <i class="bi bi-info-circle"></i> Clique para ver mais
-                    </small>
-                </div>
+            <div class="kpi-icon bg-primary bg-opacity-10 text-primary"><i class="bi bi-cash-stack"></i></div>
+            <div>
+                <h4 class="fw-bold text-dark mb-0">Controle de Gastos</h4>
+                <small class="text-muted">Visão: <span class="fw-semibold text-dark">@nomeVisao</span> · @nomeMes de @Model.AnoAtual</small>
             </div>
         </div>
 
-        <!-- CARD 3: Contas da Casa -->
-        <div class="col-md-3">
-            <div class="card border-0 bg-info text-dark shadow-sm rounded-4 h-100"
-                 data-bs-toggle="modal" data-bs-target="#modalDespesasCasa"
-                 style="cursor: pointer; transition: transform 0.2s;"
-                 onmouseover="this.style.transform='scale(1.02)'" onmouseout="this.style.transform='scale(1)'">
-                <div class="card-body">
-                    <div class="d-flex justify-content-between mb-2">
-                        <h6 class="small text-uppercase opacity-75 mb-0 fw-bold">Contas da Casa</h6>
-                        <i class="bi bi-house-check-fill opacity-75 fs-5"></i>
-                    </div>
-                    <h3 class="mb-1 fw-bold">@Model.TotalPagoCasa.ToString("C2")</h3>
-
-                    <small class="d-flex align-items-center gap-1" style="font-size: 0.7rem;">
-                        @if (Model.TotalPendenteCasa > 0)
+        <div class="d-flex flex-wrap align-items-center gap-2">
+            <div class="nav-mes shadow-sm">
+                <a asp-action="Index" asp-route-mes="@mesAnterior" asp-route-ano="@anoParaMesAnterior" asp-route-visao="@visaoAtual"
+                   class="btn btn-sm btn-light rounded-circle d-flex align-items-center justify-content-center" style="width: 32px; height: 32px;" title="Mês anterior">
+                    <i class="bi bi-chevron-left"></i>
+                </a>
+                <form method="get" class="d-flex align-items-center">
+                    <input type="hidden" name="visao" value="@visaoAtual" />
+                    <select name="mes" class="form-select form-select-sm" style="width: 130px;" onchange="this.form.submit()" aria-label="Mês">
+                        @for (int i = 1; i <= 12; i++)
                         {
-                            <span class="text-danger fw-bold"><i class="bi bi-exclamation-circle"></i> Faltam @Model.TotalPendenteCasa.ToString("C2")</span>
+                            <option value="@i" selected="@(Model.MesAtual == i)">@pt.TextInfo.ToTitleCase(pt.DateTimeFormat.GetMonthName(i))</option>
                         }
-                        else
-                        {
-                            <span class="text-success fw-bold"><i class="bi bi-check-all"></i> Tudo pago!</span>
-                        }
-                    </small>
-                </div>
+                    </select>
+                    <input type="number" name="ano" class="form-control form-control-sm" value="@Model.AnoAtual" style="width: 84px;" onchange="this.form.submit()" aria-label="Ano" />
+                </form>
+                <a asp-action="Index" asp-route-mes="@proximoMes" asp-route-ano="@anoParaProximoMes" asp-route-visao="@visaoAtual"
+                   class="btn btn-sm btn-light rounded-circle d-flex align-items-center justify-content-center" style="width: 32px; height: 32px;" title="Próximo mês">
+                    <i class="bi bi-chevron-right"></i>
+                </a>
             </div>
-        </div>
 
-        <!-- CARD 4: Para Aportar -->
-        <div class="col-md-3">
-            <div class="card border-0 bg-primary text-white shadow-sm rounded-4 h-100"
-                 data-bs-toggle="modal" data-bs-target="#modalSimuladorAporte"
-                 style="cursor: pointer; transition: transform 0.2s;"
-                 onmouseover="this.style.transform='scale(1.02)'" onmouseout="this.style.transform='scale(1)'">
-                <div class="card-body">
-                    <div class="d-flex justify-content-between mb-2">
-                        <h6 class="small text-uppercase opacity-75 mb-0 fw-bold">Para Aportar</h6>
-                        <i class="bi bi-graph-up-arrow opacity-75 fs-5"></i>
-                    </div>
-                    <h3 class="mb-1 fw-bold">@Model.SobraEstimada.ToString("C2")</h3>
-                    <small class="opacity-75 d-flex align-items-center gap-1" style="font-size: 0.7rem;">
-                        <i class="bi bi-info-circle"></i> Clique para simular projeção
-                    </small>
-                </div>
-            </div>
+            <a asp-action="Fechamento" asp-route-visao="@visaoAtual" class="btn btn-outline-secondary rounded-pill px-3 fw-semibold d-inline-flex align-items-center gap-2" title="Resumo do mês que passou">
+                <i class="bi bi-clipboard-check"></i> Fechamento
+            </a>
+            <a asp-controller="Exportacao" asp-action="Excel" asp-route-visao="@visaoAtual" class="btn btn-outline-success rounded-pill px-3 fw-semibold d-inline-flex align-items-center gap-2" title="Baixar planilha completa em Excel">
+                <i class="bi bi-file-earmark-excel"></i> Excel
+            </a>
+            <button type="button" class="btn btn-outline-secondary rounded-pill px-3 fw-semibold d-inline-flex align-items-center gap-2" data-bs-toggle="modal" data-bs-target="#modalSimularGasto">
+                <i class="bi bi-calculator"></i> Simular gasto
+            </button>
+            <button type="button" class="btn btn-primary rounded-pill px-3 fw-bold shadow-sm d-inline-flex align-items-center gap-2" data-bs-toggle="modal" data-bs-target="#modalNovoLancamento">
+                <i class="bi bi-plus-lg"></i> Lançar gasto
+            </button>
         </div>
-    </div>
-
-    <div class="position-relative d-none d-lg-block">
-        <i class="bi bi-search position-absolute top-50 start-0 translate-middle-y ms-3 text-muted"></i>
-        <input type="text" id="filtroTexto" class="form-control form-control-sm ps-5 rounded-pill border shadow-sm"
-               placeholder="Buscar lançamento..." style="width: 220px;" onkeyup="filtrarPorTexto()">
     </div>
 
     @if (TempData["Casa"] != null)
     {
-        <div class="alert alert-success mt-3 alert-dismissible fade show" role="alert">
-            <i class="bi bi-check-circle-fill"></i> @TempData["Casa"]
-            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+        <div class="alert alert-success border-0 shadow-sm rounded-3 alert-dismissible fade show" role="alert">
+            <i class="bi bi-check-circle-fill me-2"></i>@TempData["Casa"]
+            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Fechar"></button>
+        </div>
+    }
+    @if (TempData["Erro"] != null)
+    {
+        <div class="alert alert-danger border-0 shadow-sm rounded-3 alert-dismissible fade show" role="alert">
+            <i class="bi bi-exclamation-triangle-fill me-2"></i>@TempData["Erro"]
+            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Fechar"></button>
         </div>
     }
 
+    @* ===== Indicadores ===== *@
+    <div class="row g-3 mb-4">
+        <div class="col-12 col-md-6 col-xl-3">
+            <div class="kpi-card kpi-entrada h-100 p-4" data-bs-toggle="modal" data-bs-target="#modalDetalheGanhos" title="Ver histórico e renda variável">
+                <div class="d-flex justify-content-between align-items-start mb-3">
+                    <span class="kpi-label">Entradas</span>
+                    <span class="kpi-icon bg-success bg-opacity-10 text-success"><i class="bi bi-arrow-up-right"></i></span>
+                </div>
+                <div class="kpi-value text-success">@Model.TotalEntradas.ToString("C2")</div>
+                <div class="kpi-foot mt-2"><i class="bi bi-info-circle me-1"></i>Histórico e renda variável</div>
+            </div>
+        </div>
 
-    @* Tabela de Extrato Modernizada *@
-    <div class="card shadow-sm border-0 rounded-4 overflow-hidden">
-        <div class="card-header bg-white d-flex justify-content-between align-items-center py-3 border-bottom">
-            <h5 class="mb-0 fw-bold text-dark"><i class="bi bi-receipt-cutoff me-2"></i>Extrato Mensal</h5>
+        <div class="col-12 col-md-6 col-xl-3">
+            <div class="kpi-card kpi-despesa h-100 p-4" data-bs-toggle="modal" data-bs-target="#modalResumoDespesas" title="Ver resumo das despesas">
+                <div class="d-flex justify-content-between align-items-start mb-3">
+                    <span class="kpi-label">Despesas</span>
+                    <span class="kpi-icon bg-danger bg-opacity-10 text-danger"><i class="bi bi-arrow-down-right"></i></span>
+                </div>
+                <div class="kpi-value text-danger">@Model.TotalDespesas.ToString("C2")</div>
+                <div class="kpi-foot mt-2">Saldo do mês: <strong class="@(saldoPositivo ? "text-success" : "text-danger")">@saldoMes.ToString("C2")</strong></div>
+            </div>
+        </div>
 
-            <div class="d-flex gap-2">
-                <button class="btn btn-secondary btn-sm rounded-pill px-3 shadow-sm" data-bs-toggle="modal" data-bs-target="#modalSimularGasto">
-                    <i class="bi bi-plus-lg me-1"></i> Simular gasto
-                </button>
+        <div class="col-12 col-md-6 col-xl-3">
+            <div class="kpi-card kpi-casa h-100 p-4" data-bs-toggle="modal" data-bs-target="#modalDespesasCasa" title="Ver contas da casa">
+                <div class="d-flex justify-content-between align-items-start mb-3">
+                    <span class="kpi-label">Contas da casa</span>
+                    <span class="kpi-icon bg-info bg-opacity-10 text-info"><i class="bi bi-house-check-fill"></i></span>
+                </div>
+                <div class="kpi-value">@Model.TotalPagoCasa.ToString("C2")</div>
+                <div class="kpi-foot mt-2">
+                    @if (Model.TotalPendenteCasa > 0)
+                    {
+                        <span class="text-danger fw-bold"><i class="bi bi-exclamation-circle me-1"></i>Faltam @Model.TotalPendenteCasa.ToString("C2")</span>
+                    }
+                    else
+                    {
+                        <span class="text-success fw-bold"><i class="bi bi-check-all me-1"></i>Tudo pago!</span>
+                    }
+                </div>
+            </div>
+        </div>
 
-                <button class="btn btn-primary btn-sm rounded-pill px-3 shadow-sm" data-bs-toggle="modal" data-bs-target="#modalNovoLancamento">
-                    <i class="bi bi-plus-lg me-1"></i> Lançar Gasto
-                </button>
+        <div class="col-12 col-md-6 col-xl-3">
+            <div class="kpi-card kpi-aporte h-100 p-4" data-bs-toggle="modal" data-bs-target="#modalSimuladorAporte" title="Simular projeção de aporte">
+                <div class="d-flex justify-content-between align-items-start mb-3">
+                    <span class="kpi-label">Para aportar</span>
+                    <span class="kpi-icon bg-primary bg-opacity-10 text-primary"><i class="bi bi-graph-up-arrow"></i></span>
+                </div>
+                <div class="kpi-value text-primary">@Model.SobraEstimada.ToString("C2")</div>
+                <div class="kpi-foot mt-2"><i class="bi bi-info-circle me-1"></i>Clique para simular a projeção</div>
+            </div>
+        </div>
+    </div>
+
+    <div class="modal fade" id="modalDetalheGanhos" tabindex="-1" aria-hidden="true">
+        @await Html.PartialAsync("Details", Model)
+    </div>
+
+    @* ===== Vencimentos, orçamento e cartões ===== *@
+    @await Html.PartialAsync("_PainelPlanejamento", Model)
+
+    @* ===== Extrato ===== *@
+    <div class="panel shadow-sm mb-4">
+        <div class="panel-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <h5 class="mb-0 fw-bold text-dark d-flex align-items-center gap-2">
+                <i class="bi bi-receipt-cutoff text-primary"></i> Extrato mensal
+                <span class="badge text-bg-light border rounded-pill fw-semibold">@Model.Lancamentos.Count @(Model.Lancamentos.Count == 1 ? "lançamento" : "lançamentos")</span>
+            </h5>
+            <div class="position-relative">
+                <i class="bi bi-search position-absolute top-50 start-0 translate-middle-y ms-3 text-muted"></i>
+                <input type="text" id="filtroTexto" class="form-control form-control-sm ps-5 rounded-pill" style="width: 240px;"
+                       placeholder="Buscar descrição, categoria ou pagamento" onkeyup="filtrarPorTexto()" aria-label="Buscar lançamento">
             </div>
         </div>
 
         <div class="table-responsive">
-            <table class="table table-hover align-middle mb-0">
-                <thead class="table-light text-secondary small text-uppercase">
+            <table class="table tbl table-hover align-middle mb-0" id="tabelaExtrato">
+                <thead>
                     <tr>
                         <th style="width: 100px;">Data</th>
                         <th>Descrição</th>
@@ -184,246 +251,100 @@
                     </tr>
                 </thead>
                 <tbody>
-                    @{
-                        var hoje = DateTime.Today;
-
-                        var entradas = Model.Lancamentos.Where(x => x.Tipo == "Entrada").OrderBy(x => x.Data);
-
-                        var despesasPorCategoria = Model.Lancamentos
-                        .Where(x => x.Tipo == "Despesa")
-                        .GroupBy(x => x.Categoria)
-                        .OrderBy(g => g.Key);
+                    @if (!Model.Lancamentos.Any())
+                    {
+                        <tr>
+                            <td colspan="6">
+                                <div class="empty-state"><i class="bi bi-inbox"></i>Nenhum lançamento em @nomeMes de @Model.AnoAtual.</div>
+                            </td>
+                        </tr>
                     }
 
-                    @* --- BLOCO DE ENTRADAS --- *@
                     @if (entradas.Any())
                     {
-                        <tr class="table-success opacity-75">
-                            <td colspan="6" class="fw-bold small text-uppercase text-success py-2 px-3">
-                                <i class="bi bi-patch-check-fill me-2"></i>Receitas e Rendimentos
-                            </td>
+                        <tr class="secao-row">
+                            <td colspan="6" class="bg-success-subtle text-success-emphasis"><i class="bi bi-patch-check-fill me-2"></i>Receitas e rendimentos</td>
                         </tr>
                         @foreach (var item in entradas)
                         {
-                            var diasParaVencer = (item.Data.Date - hoje).Days;
-
-                            var classeCorData = "text-muted";
-                            var classeCorLinha = ""; 
-
-                            if (diasParaVencer <= 0)
-                            {
-                                classeCorData = "text-success fw-bold";     
-                                classeCorLinha = "bg-success-subtle bg-opacity-50"; 
-                            }
-                            else if (diasParaVencer == 1)
-                            {
-                                classeCorData = "text-danger fw-bold";      
-                                classeCorLinha = "";                        
-                            }
-
-                            <tr class="@classeCorLinha align-middle">
-                                <td class="ps-3 @classeCorData">
-                                    <i class="bi bi-clock me-1"></i>@item.Data.ToString("dd MMM")
-                                </td>
-                                <td>
-                                    <div class="d-flex align-items-center">
-                                        <div class="rounded-circle bg-light p-2 me-3 d-flex align-items-center justify-content-center shadow-sm" style="width: 38px; height: 38px;">
-                                            <i class="bi @(item.Categoria == "Salário" ? "bi-cash-stack text-purple" :
-                                                                                      item.Categoria == "Alimentação" ? "bi-egg-fried text-purple" :
-                                                                                      item.Categoria == "Transporte" ? "bi-car-front text-purple" :
-                                                                                      item.Categoria == "Lazer" ? "bi-controller text-purple" :
-                                                                                      item.Categoria == "Investimento" ? "bi-graph-up-arrow text-purple" :
-                                                                                      item.Categoria == "Roupas/Shopping" ? "bi-bag-check text-purple" :
-                                                                                      item.Categoria == "Estudos" ? "bi-book text-purple" :
-                                                                                      item.Categoria == "Eletrônicos" ? "bi-cpu text-purple" :
-                                                                                      item.Categoria == "Farmácia" ? "bi-capsule text-purple" :
-                                                                                      item.Categoria == "Serviços" ? "bi-tools text-purple" : "bi-tag text-purple")"></i>
-                                </div>
-                                <span class="fw-bold @classeCorData">@item.Descricao</span>
-                            </div>
-                        </td>
-                        <td>
-                            @{
-                                        var badgeClass = item.Categoria switch
-                                        {
-                                            "Salário" => "bg-success-subtle text-dark",
-                                            "Moradia" => "bg-info-subtle text-dark",
-                                            "Alimentação" => "bg-warning-subtle text-dark",
-                                            "Transporte" => "bg-primary-subtle text-dark",
-                                            "Investimento" => "bg-success-subtle text-dark",
-                                            "Farmácia" => "bg-danger-subtle text-dark",
-                                            _ => "bg-light text-dark"
-                                        };
-                                    }
-                                    <span class="badge rounded-pill border @badgeClass fw-normal" style="font-size: 0.7rem;">@item.Categoria.ToUpper()</span>
-                                </td>
-                                <td>
-                                    <div class="pay-method border small p-1 rounded bg-white d-inline-block">
-                                        <i class="bi @(item.Pagamento.Contains("Crédito") ? "bi-credit-card text-primary" : "bi-qr-code text-info") me-1"></i>
-                                        @item.Pagamento
-                                    </div>
-                                </td>
-                                <td class="text-end fw-bold text-dark">@item.Valor.ToString("C2")</td>
-                                <td class="text-center">
-                                    <div class="d-flex gap-2 justify-content-center">
-                                        <button type="button" class="btn btn-sm btn-link text-primary p-0" data-bs-toggle="modal" data-bs-target="#editModal-@item.Id"><i class="bi bi-pencil-fill"></i></button>
-                                        <button type="button" class="btn btn-sm btn-link text-danger p-0" data-bs-toggle="modal" data-bs-target="#deleteModal-@item.Id"><i class="bi bi-trash-fill"></i></button>
-                                    </div>
-                                </td>
-                            </tr>
-                            @await Html.PartialAsync("Edit", item)
-                            @await Html.PartialAsync("Delete", item)
+                            @await Html.PartialAsync("_LinhaLancamento", item)
                         }
                     }
-                    <tr class="table-danger opacity-75">
-                        <td colspan="6" class="fw-bold small text-uppercase text-danger py-2 px-3">
-                            <i class="bi bi-patch-check-fill me-2"></i>Despesas
-                        </td>
-                    </tr>
-                    @* --- BLOCO DE DESPESAS POR CATEGORIA --- *@
-                    @foreach (var grupo in despesasPorCategoria)
+
+                    @if (despesasPorCategoria.Any())
                     {
-                        <tr class="table-light">
-                            <td colspan="4" class="fw-bold small text-uppercase text-secondary py-2 px-3">
-                                <i class="bi bi-tag-fill me-2"></i>@grupo.Key
-                            </td>
-                            <td class="text-end fw-bold text-secondary pe-3">
-                                <small>Subtotal: @grupo.Sum(x => x.Valor).ToString("C2")</small>
-                            </td>
-                            <td></td>
+                        <tr class="secao-row">
+                            <td colspan="6" class="bg-danger-subtle text-danger-emphasis"><i class="bi bi-receipt me-2"></i>Despesas</td>
                         </tr>
-
-                        @foreach (var item in grupo.OrderBy(x => x.Data))
+                        @foreach (var grupo in despesasPorCategoria)
                         {
-                            var diasParaVencer = (item.Data.Date - hoje).Days;
-                            var classeCorData = "text-muted";
-
-                            if (diasParaVencer <= 0)
-                            {
-                                classeCorData = "text-primary fw-bold"; // Azul para HOJE
-                            }
-                            else if (diasParaVencer == 1)
-                            {
-                                classeCorData = "text-danger fw-bold"; // Vermelho para AMANHÃ
-                            }
-
-                            <tr>
-                                <td class="ps-3 @classeCorData">
-                                    <i class="bi bi-clock me-1"></i>@item.Data.ToString("dd MMM")
-                                </td>
-                                <td>
-                                    <div class="d-flex align-items-center">
-                                        <div class="rounded-circle bg-light p-2 me-3 d-flex align-items-center justify-content-center shadow-sm" style="width: 38px; height: 38px;">
-                                            <i class="bi @(item.Categoria == "Salário" ? "bi-cash-stack text-purple" :
-                                                                                   item.Categoria == "Alimentação" ? "bi-egg-fried text-purple" :
-                                                                                   item.Categoria == "Transporte" ? "bi-car-front text-purple" :
-                                                                                   item.Categoria == "Lazer" ? "bi-controller text-purple" :
-                                                                                   item.Categoria == "Investimento" ? "bi-graph-up-arrow text-purple" :
-                                                                                   item.Categoria == "Roupas/Shopping" ? "bi-bag-check text-purple" :
-                                                                                   item.Categoria == "Estudos" ? "bi-book text-purple" :
-                                                                                   item.Categoria == "Eletrônicos" ? "bi-cpu text-purple" :
-                                                                                   item.Categoria == "Farmácia" ? "bi-capsule text-purple" :
-                                                                                   item.Categoria == "Serviços" ? "bi-tools text-purple" :
-                                                                                   item.Categoria == "Estudos" ? "bi-book text-purple" : "bi-tag text-purple")"></i>
-                                    
-                                                                                                                                                                                       
-                                </div>
-                                <span class="fw-bold @classeCorData">@item.Descricao</span>
-                            </div>
-                        </td>
-                        <td>
-                            @{
-                                        var badgeClass = item.Categoria switch
-                                        {
-                                            "Salário" => "bg-success-subtle text-dark",
-                                            "Moradia" => "bg-info-subtle text-dark",
-                                            "Alimentação" => "bg-warning-subtle text-dark",
-                                            "Transporte" => "bg-primary-subtle text-dark",
-                                            "Investimento" => "bg-success-subtle text-dark",
-                                            "Farmácia" => "bg-danger-subtle text-dark",
-                                            _ => "bg-light text-dark"
-                                        };
-                                    }
-                                    <span class="badge rounded-pill border @badgeClass fw-normal" style="font-size: 0.7rem;">@item.Categoria.ToUpper()</span>
-                                </td>
-                                <td>
-                                    <div class="pay-method border small p-1 rounded bg-white d-inline-block">
-                                        <i class="bi @(item.Pagamento.Contains("Crédito") ? "bi-credit-card text-primary" : "bi-qr-code text-info") me-1"></i>
-                                        @item.Pagamento
-                                    </div>
-                                </td>
-                                <td class="text-end fw-bold text-dark">@item.Valor.ToString("C2")</td>
-                                <td class="text-center">
-                                    <div class="d-flex gap-2 justify-content-center">
-                                        <button type="button" class="btn btn-sm btn-link text-primary p-0" data-bs-toggle="modal" data-bs-target="#editModal-@item.Id"><i class="bi bi-pencil-fill"></i></button>
-                                        <button type="button" class="btn btn-sm btn-link text-danger p-0" data-bs-toggle="modal" data-bs-target="#deleteModal-@item.Id"><i class="bi bi-trash-fill"></i></button>
-                                    </div>
-                                </td>
+                            <tr class="grupo-row">
+                                <td colspan="4"><i class="bi bi-tag-fill me-2"></i>@grupo.Key</td>
+                                <td class="text-end">@grupo.Sum(x => x.Valor).ToString("C2")</td>
+                                <td></td>
                             </tr>
-                            @await Html.PartialAsync("Edit", item)
-                            @await Html.PartialAsync("Delete", item)
+                            @foreach (var item in grupo.OrderBy(x => x.Data))
+                            {
+                                @await Html.PartialAsync("_LinhaLancamento", item)
+                            }
                         }
                     }
                 </tbody>
+                @if (Model.Lancamentos.Any())
+                {
+                    <tfoot>
+                        <tr>
+                            <td colspan="4" class="text-uppercase small text-secondary">Resultado do mês</td>
+                            <td class="text-end @(saldoPositivo ? "text-success" : "text-danger")">@saldoMes.ToString("C2")</td>
+                            <td></td>
+                        </tr>
+                    </tfoot>
+                }
             </table>
         </div>
     </div>
 </div>
+
+@* Modais de edição/exclusão fora da tabela (HTML válido) *@
+@foreach (var item in Model.Lancamentos)
+{
+    @await Html.PartialAsync("Edit", item)
+    @await Html.PartialAsync("Delete", item)
+}
+
 @await Html.PartialAsync("_ModalDespesasCasa", Model)
 @await Html.PartialAsync("_ModalSimuladorAporte", Model)
 @await Html.PartialAsync("_ModalResumoDespesas", Model)
 @await Html.PartialAsync("_ModalSimularGasto", Model)
 @await Html.PartialAsync("_NovoLancamento", Model)
 
-
 <script>
-        console.log("Script de monitoramento carregado!");
+    // Edição: soma o acréscimo informado ao valor antes de enviar
+    document.addEventListener("click", function (e) {
+        if (!e.target || !e.target.classList.contains('btn-salvar-edicao')) return;
 
-        document.addEventListener("click", function (e) {
-            if (e.target && e.target.classList.contains('btn-salvar-edicao')) {
+        const form = e.target.closest('form');
+        if (!form) return;
 
-                const form = e.target.closest('form');
+        const valorInput = form.querySelector('input[name="Valor"]');
+        const acrescimoInput = form.querySelector('input[id^="inputAcrescimo-"]');
 
-                if (form) {
-                    const valorInput = form.querySelector('input[name="Valor"]');
-                    const acrescimoInput = form.querySelector('input[id^="inputAcrescimo-"]');
-
-                    if (acrescimoInput && acrescimoInput.value && acrescimoInput.value !== "0" && acrescimoInput.value !== "") {
-
-                        console.log("Valor atual no campo: " + valorInput.value);
-                        console.log("Valor a adicionar: " + acrescimoInput.value);
-
-                        let valorLimpo = valorInput.value;
-                        let valorAtual = parseFloat(valorLimpo) || 0;
-
-                        let valorAdicional = parseFloat(acrescimoInput.value) || 0;
-
-                        let novoTotal = valorAtual + valorAdicional;
-
-                        valorInput.value = novoTotal;
-
-                        console.log("Sucesso! Novo total enviado: " + valorInput.value);
-
-                        acrescimoInput.value = "";
-                    }
-                }
-            }
-        });
-            function preencherComData(descricaoBase, valor, categoria, dia, pagamento) {
-            const dataAtual = new Date();
-
-            const mes = String(dataAtual.getMonth() + 1).padStart(2, '0');
-            const ano = dataAtual.getFullYear();
-
-            const descricaoFinal = `${descricaoBase} - ${mes}/${ano}`;
-
-            if (typeof preencher === "function") {
-                preencher(descricaoFinal, valor, categoria, dia, pagamento);
-            } else {
-                console.error("A função 'preencher' original não foi encontrada no escopo.");
-            }
+        if (valorInput && acrescimoInput && acrescimoInput.value && acrescimoInput.value !== "0") {
+            const valorAtual = parseFloat(valorInput.value) || 0;
+            const valorAdicional = parseFloat(acrescimoInput.value) || 0;
+            valorInput.value = valorAtual + valorAdicional;
+            acrescimoInput.value = "";
         }
-        function preencher(desc, valor, cat, dia, Pagamento) {
+    });
+
+    function preencherComData(descricaoBase, valor, categoria, dia, pagamento) {
+        const dataAtual = new Date();
+        const mes = String(dataAtual.getMonth() + 1).padStart(2, '0');
+        const ano = dataAtual.getFullYear();
+        preencher(`${descricaoBase} - ${mes}/${ano}`, valor, categoria, dia, pagamento);
+    }
+
+    function preencher(desc, valor, cat, dia, Pagamento) {
         const modal = document.getElementById('modalNovoLancamento');
         const inputDesc = modal.querySelector('input[name="Descricao"]');
         const inputValor = modal.querySelector('input[name="Valor"]');
@@ -438,99 +359,72 @@
 
         if (dia && inputData) {
             const agora = new Date();
-            const ano = agora.getFullYear();
             const mes = String(agora.getMonth() + 1).padStart(2, '0');
-            const diaFormatado = String(dia).padStart(2, '0');
-            inputData.value = `${ano}-${mes}-${diaFormatado}`;
+            inputData.value = `${agora.getFullYear()}-${mes}-${String(dia).padStart(2, '0')}`;
         }
     }
 
-    // 2. Lógica para mostrar/esconder as sugestões
-    document.addEventListener("DOMContentLoaded", function() {
+    // Mostra as sugestões rápidas só para "Entrada"
+    document.addEventListener("DOMContentLoaded", function () {
         const selectTipo = document.getElementById('selectTipoFluxo');
         const secao = document.getElementById('secaoSugestoes');
+        if (!selectTipo || !secao) return;
 
-        if (selectTipo && secao) {
-            selectTipo.addEventListener('change', function() {
-                if (this.value === 'Entrada') {
-                    secao.classList.remove('d-none');
-                } else {
-                    secao.classList.add('d-none');
-                }
-            });
-
-            // Disparar uma vez no início caso o modal abra já em "Entrada"
-            if (selectTipo.value === 'Entrada') {
-                secao.classList.remove('d-none');
-            }
-        }
+        const atualizar = () => secao.classList.toggle('d-none', selectTipo.value !== 'Entrada');
+        selectTipo.addEventListener('change', atualizar);
+        atualizar();
     });
 
-        function filtrarPorTexto() {
-        // 1. Pega o valor digitado
-        var input = document.getElementById("filtroTexto");
-        var filter = input.value.toUpperCase();
+    // Busca no extrato; esconde o subtotal da categoria quando nenhuma linha dela aparece
+    function filtrarPorTexto() {
+        const filtro = document.getElementById("filtroTexto").value.trim().toLowerCase();
+        let cabecalho = null;
+        let visiveis = 0;
 
-        // 2. Localiza as linhas da tabela
-        var table = document.querySelector(".table");
-        var tr = table.getElementsByTagName("tr");
-
-        for (var i = 0; i < tr.length; i++) {
-            // Pula as linhas que são apenas títulos de seção (Receitas/Despesas)
-            if (tr[i].classList.contains('table-light')) continue;
-
-            var tdDesc = tr[i].getElementsByTagName("td")[1];
-            var tdCat = tr[i].getElementsByTagName("td")[2];
-
-            if (tdDesc || tdCat) {
-                var txtValueDesc = tdDesc.textContent || tdDesc.innerText;
-                var txtValueCat = tdCat.textContent || tdCat.innerText;
-
-                // Se o texto digitado existir em qualquer uma das colunas, mostra a linha
-                if (txtValueDesc.toUpperCase().indexOf(filter) > -1 ||
-                    txtValueCat.toUpperCase().indexOf(filter) > -1) {
-                    tr[i].style.display = "";
-                } else {
-                    tr[i].style.display = "none";
-                }
+        document.querySelectorAll('#tabelaExtrato tbody tr').forEach(tr => {
+            if (tr.classList.contains('grupo-row')) {
+                if (cabecalho) cabecalho.style.display = visiveis ? '' : 'none';
+                cabecalho = tr;
+                visiveis = 0;
+            } else if (tr.classList.contains('lanc-row')) {
+                const ok = (tr.dataset.busca || '').includes(filtro);
+                tr.style.display = ok ? '' : 'none';
+                if (ok) visiveis++;
             }
-        }
+        });
+
+        if (cabecalho) cabecalho.style.display = visiveis ? '' : 'none';
     }
+
     let chartRF = null;
 
     function renderizarGraficoRF() {
         const canvas = document.getElementById('chartGanhosRendaFixa');
         if (!canvas) return;
 
-        // Pega o valor base calculado no C# para o mês atual
         const rendimentoMensalAtual = parseFloat('@Model.RendimentoRendaFixaMes.ToString("F2", System.Globalization.CultureInfo.InvariantCulture)') || 0;
 
-        let labels = [];
-        let dadosRendimento = [];
+        const labels = [];
+        const dadosRendimento = [];
         const dataAtual = new Date();
 
-        // Gera a simulação retroativa dos últimos 12 meses
         for (let i = 11; i >= 0; i--) {
-            let d = new Date(dataAtual.getFullYear(), dataAtual.getMonth() - i, 1);
-            let nomeMes = d.toLocaleString('pt-BR', { month: 'short' }).toUpperCase().replace('.', '');
+            const d = new Date(dataAtual.getFullYear(), dataAtual.getMonth() - i, 1);
+            const nomeMes = d.toLocaleString('pt-BR', { month: 'short' }).toUpperCase().replace('.', '');
             labels.push(nomeMes + '/' + d.getFullYear().toString().substring(2));
-
-            // Simula uma variação histórica padrão estável (pode ser refinada com dados reais do banco futuramente)
-            let variacaoAjuste = 1 - (i * 0.015);
-            dadosRendimento.push((rendimentoMensalAtual * variacaoAjuste).toFixed(2));
+            dadosRendimento.push((rendimentoMensalAtual * (1 - (i * 0.015))).toFixed(2));
         }
 
-        const ctx = canvas.getContext('2d');
         if (chartRF) chartRF.destroy();
 
-        chartRF = new Chart(ctx, {
-            type: 'bar', 
+        chartRF = new Chart(canvas.getContext('2d'), {
+            type: 'bar',
             data: {
                 labels: labels,
                 datasets: [{
                     label: 'Rendimento Líquido Estimado (R$)',
                     data: dadosRendimento,
-                    backgroundColor: '#198754', 
+                    backgroundColor: '#198754',
                     borderRadius: 6,
                     borderSkipped: false
                 }]
@@ -538,9 +432,7 @@
             options: {
                 responsive: true,
                 maintainAspectRatio: false,
-                plugins: {
-                    legend: { display: false }
-                },
+                plugins: { legend: { display: false } },
                 scales: {
                     y: {
                         beginAtZero: true,
@@ -553,52 +445,9 @@
 
     document.addEventListener("DOMContentLoaded", function () {
         const modalGanhos = document.getElementById('modalDetalheGanhos');
-        if (modalGanhos) {
-            modalGanhos.addEventListener('shown.bs.modal', renderizarGraficoRF);
-        }
+        if (modalGanhos) modalGanhos.addEventListener('shown.bs.modal', renderizarGraficoRF);
 
         const botaoTabRF = document.getElementById('rf-tab');
-        if (botaoTabRF) {
-            botaoTabRF.addEventListener('shown.bs.tab', renderizarGraficoRF);
-        }
+        if (botaoTabRF) botaoTabRF.addEventListener('shown.bs.tab', renderizarGraficoRF);
     });
 </script>
-
-<style>
-    .categoria-block {
-        background: white;
-        */ transition: transform 0.2s;
-    }
-
-        .categoria-block:hover {
-            border-color: #dee2e6 !important;
-        }
-
-    .icon-shape {
-        width: 40px;
-        height: 40px;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-    }
-
-    .pay-method {
-        font-size: 0.7rem;
-        padding: 2px 8px;
-        border-radius: 5px;
-        background: #f8f9fa;
-        display: inline-flex;
-        align-items: center;
-        gap: 5px;
-    }
-
-    .text-purple {
-        color: #6f42c1 !important;
-    }
-
-    .bg-purple-subtle {
-        background-color: #f3f0f9 !important;
-        border-color: #d1c4e9 !important;
-        color: #512da8 !important;
-    }
-</style>

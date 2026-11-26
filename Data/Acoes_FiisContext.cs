@@ -24,6 +24,10 @@ namespace Acoes_Fiis.Data
 
         public DbSet<Acoes_Fiis.Models.Financeiro> Financeiro { get; set; } = default!;
         public DbSet<Acoes_Fiis.Models.ContaFixa> ContasFixas { get; set; } = default!;
+        public DbSet<Acoes_Fiis.Models.CartaoCredito> CartoesCredito { get; set; } = default!;
+        public DbSet<Acoes_Fiis.Models.OrcamentoCategoria> OrcamentosCategoria { get; set; } = default!;
+        public DbSet<Acoes_Fiis.Models.MetaFinanceira> MetasFinanceiras { get; set; } = default!;
+        public DbSet<Acoes_Fiis.Models.EntradaRecorrente> EntradasRecorrentes { get; set; } = default!;
         public DbSet<Acoes_Fiis.Models.HistoricoAtivo> HistoricoAtivos { get; set; } = default!;
         public DbSet<Acoes_Fiis.Models.Price> Financiamentos { get; set; } = default!;
         public DbSet<Acoes_Fiis.Models.AporteExtra> AporteExtras { get; set; } = default!;

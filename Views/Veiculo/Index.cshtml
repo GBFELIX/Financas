@@ -66,14 +66,6 @@
         <p class="mb-0">Compare os sistemas Price e SAC e descubra o custo real do seu veículo.</p>
     </div>
 
-    @if (TempData["Sucesso"] != null)
-    {
-        <div class="alert alert-success alert-dismissible fade show shadow-sm" role="alert">
-            <i class="bi bi-check-circle-fill"></i> @TempData["Sucesso"]
-            <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
-        </div>
-    }
-
     <!-- BLOCO DO VEÍCULO ATIVO (Aparece se houver carro comprado) -->
     @if (ViewBag.VeiculoAtivo != null)
     {
@@ -85,10 +77,13 @@
                     <h2 class="fw-bold text-success mb-1"><i class="bi bi-car-front-fill me-2"></i>@carroAtivo.Modelo</h2>
                     <p class="text-success-emphasis mb-0">Financiamento Ativo • @carroAtivo.PrazoMeses meses via @carroAtivo.TipoSistema</p>
                 </div>
-                <div class="text-end">
-                    <a href="@Url.Action("Excluir", "Veiculo", new { id = carroAtivo.Id })" class="btn btn-danger btn-lg shadow-sm fw-bold">
-                        <i class="bi bi-trash ms-2"></i>
-                    </a>
+                <div class="text-end d-flex gap-2 justify-content-end">
+                    <form asp-action="Excluir" asp-route-id="@carroAtivo.Id" method="post" class="m-0"
+                          onsubmit="return confirm('Excluir este veículo e todas as manutenções agendadas? Não dá para desfazer.');">
+                        <button type="submit" class="btn btn-danger btn-lg shadow-sm fw-bold" title="Excluir veículo">
+                            <i class="bi bi-trash"></i>
+                        </button>
+                    </form>
                     <a href="@Url.Action("Dashboard", "Veiculo", new { id = carroAtivo.Id })" class="btn btn-success btn-lg shadow-sm fw-bold">
                         Acessar Central de Controle <i class="bi bi-arrow-right-circle ms-2"></i>
                     </a>

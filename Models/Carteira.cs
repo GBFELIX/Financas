@@ -66,6 +66,12 @@ namespace Acoes_Fiis.Models
         public DateTime DataInicio { get; set; }
         public List<ParcelaProjecao> ProjecaoFinanciamento { get; set; } = new();
 
+        // --- Reserva de emergência (modal Escudo) ---
+        public decimal CustoMensalMedio { get; set; }
+        public decimal SobraMediaMensal { get; set; }
+        public List<MetaFinanceira> MetasFinanceiras { get; set; } = new();
+        public decimal SaldoEmConta => PatrimonioTotalReal - TotalPatrimonio - TotalInvestidoRendaFixa;
+
         public decimal PatrimonioLiquido => PatrimonioTotalReal - SaldoDevedorAtual;
         public decimal SobraDisponivelParaAmortizar => EntradasMesCorrente - SaidasMesCorrente;
 

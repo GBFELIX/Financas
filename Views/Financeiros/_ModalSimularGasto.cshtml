@@ -63,6 +63,53 @@
                                         </tbody>
                                     </table>
                                 </div>
+
+                                <hr class="my-3">
+
+                                <h6 class="fw-bold text-secondary mb-1"><i class="bi bi-cash-coin me-2"></i>Entradas recorrentes</h6>
+                                <div class="text-muted mb-2" style="font-size: .72rem;">Base das entradas dos meses futuros (salário, aluguel...). Sem cadastro, a projeção repete as entradas do mês aberto.</div>
+                                @if (Model.EntradasRecorrentes.Any())
+                                {
+                                    <ul class="list-group list-group-flush small mb-2">
+                                        @foreach (var er in Model.EntradasRecorrentes)
+                                        {
+                                            <li class="list-group-item px-0 d-flex justify-content-between align-items-center gap-2">
+                                                <span>
+                                                    @er.Descricao
+                                                    @if (er.DiaRecebimento.HasValue) { <span class="text-muted">(dia @er.DiaRecebimento)</span> }
+                                                    @if (er.Dono == "Casal" && (string)ViewBag.VisaoAtual != "Casal") { <span class="badge bg-secondary">Casal</span> }
+                                                </span>
+                                                <span class="d-flex align-items-center gap-2">
+                                                    <span class="fw-bold text-success">@er.Valor.ToString("C2")</span>
+                                                    <form asp-action="ExcluirEntradaRecorrente" method="post" class="d-inline" onsubmit="return confirm('Remover esta entrada recorrente?');">
+                                                        <input type="hidden" name="id" value="@er.Id" />
+                                                        <input type="hidden" name="mes" value="@Model.MesAtual" />
+                                                        <input type="hidden" name="ano" value="@Model.AnoAtual" />
+                                                        <input type="hidden" name="visao" value="@ViewBag.VisaoAtual" />
+                                                        <button type="submit" class="btn btn-link btn-sm text-danger p-0"><i class="bi bi-trash3-fill"></i></button>
+                                                    </form>
+                                                </span>
+                                            </li>
+                                        }
+                                    </ul>
+                                }
+                                <form asp-action="SalvarEntradaRecorrente" method="post" class="row g-2">
+                                    <input type="hidden" name="mes" value="@Model.MesAtual" />
+                                    <input type="hidden" name="ano" value="@Model.AnoAtual" />
+                                    <input type="hidden" name="visao" value="@ViewBag.VisaoAtual" />
+                                    <div class="col-12">
+                                        <input type="text" name="descricao" maxlength="80" class="form-control form-control-sm" placeholder="Ex: Salário" required />
+                                    </div>
+                                    <div class="col-5">
+                                        <input type="number" name="valor" step="0.01" min="0.01" class="form-control form-control-sm" placeholder="Valor" required />
+                                    </div>
+                                    <div class="col-3">
+                                        <input type="number" name="diaRecebimento" min="1" max="31" class="form-control form-control-sm" placeholder="Dia" />
+                                    </div>
+                                    <div class="col-4">
+                                        <button type="submit" class="btn btn-outline-primary btn-sm w-100 rounded-pill">Adicionar</button>
+                                    </div>
+                                </form>
                             </div>
                         </div>
                     </div>
@@ -70,7 +117,9 @@
                     <div class="col-lg-7">
                         <div class="card shadow-sm border-0 h-100">
                             <div class="card-body">
-                                <h6 class="fw-bold text-secondary mb-3"><i class="bi bi-calendar3 me-2"></i>Projeção e Impacto Mensal (Próximos 6 Meses)</h6>
+                                <div id="resumoCompraHoje" class="row g-2 mb-3"></div>
+
+                                <h6 class="fw-bold text-secondary mb-3"><i class="bi bi-calendar3 me-2"></i>Projeção e Impacto Mensal (Próximos 8 Meses)</h6>
                                 <div class="row row-cols-1 row-cols-md-2 g-2" id="containerCardsProjecao">
                                 </div>
                             </div>
@@ -122,6 +171,9 @@
             }
     }
 
+    // Entradas recorrentes cadastradas: base das entradas dos meses futuros
+    const TOTAL_ENTRADAS_RECORRENTES = parseFloat("@(Model.EntradasRecorrentes.Sum(e => e.Valor).ToString(System.Globalization.CultureInfo.InvariantCulture))") || 0;
+
     // Identifica o dono da visão atual para filtrar no JS de forma idêntica ao Controller
     const VISAO_ATUAL = "@ViewBag.VisaoAtual";
 
@@ -141,6 +193,34 @@
     const FALLBACK_DESPESAS = parseFloat('@Model.TotalDespesas'.replace(',', '.')) || 0;
     const FALLBACK_PAGO_CASA = parseFloat('@Model.TotalPendenteCasa'.replace(',', '.')) || 0;
     const FALLBACK_SOBRA = parseFloat('@Model.SobraEstimada'.replace(',', '.')) || 0;
+
+    // Saldo real em conta hoje (entradas - saídas já realizadas, na visão atual)
+    const SALDO_HOJE = parseFloat("@Model.SaldoEmConta.ToString("F2", System.Globalization.CultureInfo.InvariantCulture)") || 0;
+
+    const moedaSim = v => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+
+    // Compra feita hoje: sai da conta o valor à vista ou a 1ª parcela; o resto fica comprometido nos meses seguintes
+    function renderizarResumoCompra(itens) {
+        const saiHoje = itens.reduce((s, i) => s + i.valorParcela, 0);
+        const totalCompra = itens.reduce((s, i) => s + i.valorTotal, 0);
+        const comprometido = totalCompra - saiHoje;
+        const saldoApos = SALDO_HOJE - saiHoje;
+
+        const bloco = (rotulo, valor, classe, detalhe) => `
+            <div class="col-6 col-md-3">
+                <div class="border rounded-3 p-2 h-100 bg-body">
+                    <div class="text-muted" style="font-size: .68rem; text-transform: uppercase; font-weight: 700;">${rotulo}</div>
+                    <div class="fw-bold ${classe}">${moedaSim(valor)}</div>
+                    <div class="text-muted" style="font-size: .68rem;">${detalhe}</div>
+                </div>
+            </div>`;
+
+        document.getElementById('resumoCompraHoje').innerHTML =
+            bloco('Saldo na conta hoje', SALDO_HOJE, SALDO_HOJE >= 0 ? 'text-success' : 'text-danger', 'antes da compra') +
+            bloco('Sai da conta hoje', saiHoje, saiHoje > 0 ? 'text-danger' : 'text-muted', 'à vista ou 1ª parcela') +
+            bloco('Saldo após a compra', saldoApos, saldoApos >= 0 ? 'text-primary' : 'text-danger', saldoApos < 0 ? 'ficaria negativo' : 'disponível hoje') +
+            bloco('Ainda a pagar', comprometido, comprometido > 0 ? 'text-warning' : 'text-muted', 'parcelas dos próximos meses');
+    }
 
     let listaItensSimulados = [];
 
@@ -217,9 +297,11 @@
     function renderizarCardsProjecao(itens) {
         const container = document.getElementById('containerCardsProjecao');
         container.innerHTML = '';
+        renderizarResumoCompra(itens);
 
         const opcoesMes = { month: 'long', year: 'numeric' };
         const dataAtual = new Date();
+        let saldoProjetado = SALDO_HOJE;
 
         for (let i = 0; i < 8; i++) {
             let dataFutura = new Date(dataAtual.getFullYear(), dataAtual.getMonth() + i, 1);
@@ -232,6 +314,11 @@
             let entradasDoMes = MAPA_ORCAMENTOS[chaveMesAno] ? MAPA_ORCAMENTOS[chaveMesAno].entradas : FALLBACK_ENTRADAS;
             let despesasDoMes = MAPA_ORCAMENTOS[chaveMesAno] ? MAPA_ORCAMENTOS[chaveMesAno].despesas : FALLBACK_DESPESAS;
             let pacoCasaDoMes = FALLBACK_PAGO_CASA;
+
+            // Meses futuros: com entradas recorrentes cadastradas, elas são o piso (o que já foi lançado no mês só aumenta)
+            if (i > 0 && TOTAL_ENTRADAS_RECORRENTES > 0) {
+                entradasDoMes = Math.max(MAPA_ORCAMENTOS[chaveMesAno] ? MAPA_ORCAMENTOS[chaveMesAno].entradas : 0, TOTAL_ENTRADAS_RECORRENTES);
+            }
 
             // INTEGRAÇÃO: Se for um mês futuro (i > 0), garantimos que as despesas fixas recorrentes
             // do banco entrem somando de forma automática no orçamento base daquele mês
@@ -249,6 +336,12 @@
 
             let despesaTotalMes = despesasDoMes + despesaSimuladaDoMes;
             let sobraMes = entradasDoMes - despesaTotalMes - pacoCasaDoMes;
+
+            // Saldo projetado na conta: parte do saldo real de hoje. No mês atual só entram o simulado e o que falta
+            // pagar da casa (o resto já está no saldo); nos meses seguintes soma-se a sobra de cada mês.
+            if (i === 0) saldoProjetado = SALDO_HOJE - despesaSimuladaDoMes - pacoCasaDoMes;
+            else saldoProjetado += sobraMes;
+            const corSaldo = saldoProjetado >= 0 ? 'text-primary' : 'text-danger';
 
             const corSobra = sobraMes >= 0 ? 'text-success' : 'text-danger';
             const bordaCard = despesaSimuladaDoMes > 0 ? (sobraMes >= 0 ? 'border-start border-4 border-success' : 'border-start border-4 border-danger') : '';
@@ -288,12 +381,20 @@
                                 <span class="fw-bold small text-secondary">Sobra:</span>
                                 <span class="fw-bold ${corSobra}" style="font-size: 1rem;">${sobraMes.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</span>
                             </div>
+                            <div class="d-flex justify-content-between align-items-center mt-1 pt-1 border-top">
+                                <span class="small text-secondary" title="Saldo da conta ao fim do mês, considerando a simulação">Saldo na conta:</span>
+                                <span class="fw-bold ${corSaldo}">${moedaSim(saldoProjetado)}</span>
+                            </div>
                         </div>
                     </div>
                 </div>
             `;
             container.insertAdjacentHTML('beforeend', cardHtml);
         }
+    }
+
+    if (new URLSearchParams(location.search).get('abrirSimulador') === '1') {
+        document.addEventListener('DOMContentLoaded', () => bootstrap.Modal.getOrCreateInstance(document.getElementById('modalSimularGasto')).show());
     }
 
     document.getElementById('modalSimularGasto').addEventListener('shown.bs.modal', function () {

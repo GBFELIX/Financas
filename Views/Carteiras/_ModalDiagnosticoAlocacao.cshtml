@@ -146,7 +146,7 @@
                                                 else
                                                 {
                                                     <tr>
-                                                        <td colspan="5" class="text-center text-muted py-4">
+                                                        <td colspan="6" class="text-center text-muted py-4">
                                                             <i class="bi bi-exclamation-triangle me-2 text-warning"></i> Nenhuma meta ou classe mapeada.
                                                         </td>
                                                     </tr>
@@ -267,6 +267,10 @@
                 decimal totalFinanceiroAcoes = acoesGrafico.Sum(x => x.ValorTotal);
                 decimal totalFinanceiroFiis = fiisGrafico.Sum(x => x.ValorTotal);
                 decimal totalFinanceiroGerais = geraisGrafico.Sum(x => x.ValorTotal);
+                // Renda Fixa não tem gráfico próprio, mas faz parte da carteira e das metas: entra na distribuição geral
+                decimal totalFinanceiroRF = Model.Itens
+                        .Where(x => x.TipoAtivo == "RendaFixa")
+                        .Sum(x => (decimal)x.Quantidade * (x.PrecoAtual > 0 ? x.PrecoAtual : x.PrecoMedio));
         }
 
         const CORES_PALETA = ['#003366', '#fd7e14', '#20c997', '#6f42c1', '#336699', '#ffc107', '#e83e8c', '#6699cc', '#28a745', '#99ccff', '#dc3545', '#17a2b8', '#6c757d'];
@@ -453,14 +457,15 @@
         new Chart(ctxConsolidado, {
             type: 'doughnut',
             data: {
-                labels: ['Ações Nacionais', 'Fundos Imobiliários', 'Mercado Global / Outros'],
+                labels: ['Ações Nacionais', 'Fundos Imobiliários', 'Mercado Global / Outros', 'Renda Fixa'],
                 datasets: [{
                     data: [
                         @totalFinanceiroAcoes.ToString(System.Globalization.CultureInfo.InvariantCulture),
                         @totalFinanceiroFiis.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                        @totalFinanceiroGerais.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                        @totalFinanceiroGerais.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                        @totalFinanceiroRF.ToString(System.Globalization.CultureInfo.InvariantCulture)
                     ],
-                    backgroundColor: ['#003366', '#fd7e14', '#28a745']
+                    backgroundColor: ['#003366', '#fd7e14', '#28a745', '#6f42c1']
                 }]
             },
             options: {

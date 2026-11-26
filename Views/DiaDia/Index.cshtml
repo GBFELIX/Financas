@@ -1,255 +1,275 @@
 ﻿@model IEnumerable<Acoes_Fiis.Models.ItemCompra>
 
 @{
-    ViewData["Title"] = "Central de Compras";
-    var visaoAtual = ViewBag.VisaoAtual ?? "Casal";
+    ViewData["Title"] = "Lista de Compras";
+    string visaoAtual = ViewBag.VisaoAtual as string ?? "Casal";
+    string nomeVisao = visaoAtual == "Ela" ? "Suely" : visaoAtual;
+
+    var itensJson = Model.Select(i => new { id = i.Id, nome = i.Nome, quantidade = i.Quantidade, categoria = i.Categoria, comprado = i.Comprado });
+    var catalogo = (Dictionary<string, string>)(ViewBag.Catalogo ?? new Dictionary<string, string>());
 }
 
-<div class="container py-4" style="max-width: 800px;">
+<style>
+    .dd-page { max-width: 760px; }
+    .dd-card { background: var(--app-surface, var(--bs-body-bg)); border: 1px solid var(--bs-border-color-translucent); border-radius: 1.1rem; }
+    .dd-sticky { position: sticky; top: .5rem; z-index: 20; }
+    .dd-sec { font-size: .72rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--bs-secondary-color); padding: .7rem 1rem .35rem; display: flex; justify-content: space-between; }
+    .dd-row { display: flex; align-items: center; gap: .75rem; padding: .7rem 1rem; border-top: 1px solid var(--bs-border-color-translucent); transition: background-color .25s; }
+    .dd-row.novo { background: rgba(25, 135, 84, .18); }
+    .dd-check { width: 34px; height: 34px; flex: 0 0 34px; border-radius: 50%; border: 2px solid var(--bs-border-color); background: transparent; color: #fff; display: inline-flex; align-items: center; justify-content: center; font-size: 1.1rem; cursor: pointer; }
+    .dd-check:hover { border-color: var(--bs-success); }
+    .dd-row.comprado .dd-check { background: var(--bs-success); border-color: var(--bs-success); }
+    .dd-row.comprado .dd-nome { text-decoration: line-through; color: var(--bs-secondary-color); }
+    .dd-nome { flex: 1 1 auto; font-weight: 600; font-size: 1.02rem; cursor: pointer; word-break: break-word; }
+    .dd-qtd { display: inline-flex; align-items: center; border: 1px solid var(--bs-border-color-translucent); border-radius: 999px; overflow: hidden; }
+    .dd-qtd button { border: 0; background: transparent; width: 32px; height: 32px; color: var(--bs-body-color); font-size: 1rem; }
+    .dd-qtd button:hover { background: rgba(13, 110, 253, .12); }
+    .dd-qtd span { min-width: 26px; text-align: center; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .dd-del { border: 0; background: transparent; color: var(--bs-danger); opacity: .6; padding: .25rem .4rem; }
+    .dd-del:hover { opacity: 1; }
+    .dd-prog { height: .5rem; border-radius: 999px; }
+    .dd-vazio { padding: 2.5rem 1rem; text-align: center; color: var(--bs-secondary-color); }
+</style>
 
-    <div class="card shadow-sm border-0 rounded-4 mb-4 bg-white text-dark">
-        <div class="card-body p-4">
-            <div class="d-flex flex-column flex-md-row justify-content-between align-items-center gap-3">
-                <div>
-                    <h4 class="fw-bold mb-1 text-dark">
-                        <i class="bi bi-recipe text-success me-2"></i>Montar Lista de Compras
-                    </h4>
-                    <p class="text-muted small mb-0">Monte a lista rapidamente no computador e dispare para o celular antes de ir ao mercado.</p>
-                </div>
+<div class="container py-3 dd-page">
 
-                <div class="d-flex gap-2">
-                    <button type="button" onclick="dispararWhatsapp('Gabriel')" class="btn btn-outline-success btn-sm rounded-pill px-3 fw-bold shadow-sm">
-                        <i class="bi bi-whatsapp me-1"></i> Enviar p/ Gabriel
-                    </button>
-                    <button type="button" onclick="dispararWhatsapp('Ela')" class="btn btn-success btn-sm rounded-pill px-3 fw-bold shadow-sm">
-                        <i class="bi bi-whatsapp me-1"></i> Enviar p/ Ela
-                    </button>
-                </div>
+    @* ===== Cabeçalho ===== *@
+    <div class="dd-card p-3 p-md-4 mb-3">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
+            <div>
+                <h4 class="fw-bold mb-0"><i class="bi bi-cart-check text-success me-2"></i>Lista de compras</h4>
+                <small class="text-muted">Visão: <strong>@nomeVisao</strong> · <span id="resumoLista"></span></small>
+            </div>
+            <div class="d-flex flex-wrap gap-2">
+                <button type="button" class="btn btn-outline-secondary btn-sm rounded-pill px-3" onclick="copiarLista()" title="Copiar a lista para colar em qualquer lugar">
+                    <i class="bi bi-clipboard me-1"></i> Copiar
+                </button>
+                <button type="button" class="btn btn-outline-success btn-sm rounded-pill px-3 fw-semibold" onclick="dispararWhatsapp('Gabriel')">
+                    <i class="bi bi-whatsapp me-1"></i> Gabriel
+                </button>
+                <button type="button" class="btn btn-success btn-sm rounded-pill px-3 fw-semibold" onclick="dispararWhatsapp('Ela')">
+                    <i class="bi bi-whatsapp me-1"></i> Ela
+                </button>
             </div>
         </div>
-    </div>
-
-    <div class="card shadow-sm border-0 rounded-4 mb-4">
-        <div class="card-body p-4">
-            <h6 class="fw-bold text-secondary mb-3"><i class="bi bi-keyboard me-2"></i>Digitação Rápida (Aperte Enter para salvar)</h6>
-
-            <form id="formAdicionarItem" onsubmit="adicionarItemLote(event)">
-                @Html.AntiForgeryToken()
-                <input type="hidden" id="visaoAtual" value="@visaoAtual" />
-
-                <div class="row g-2">
-                    <div class="col-12 col-md-5">
-                        <input type="text" id="nomeItem" class="form-control" list="historicoItens" placeholder="Nome do item... (Ex: Café, Arroz)" required autocomplete="off" autofocus />
-                        <datalist id="historicoItens">
-                            @if (ViewBag.HistoricoItens != null)
-                            {
-                                foreach (string nomeItem in ViewBag.HistoricoItens)
-                                {
-                                    <option value="@nomeItem"></option>
-                                }
-                            }
-                        </datalist>
-                    </div>
-                    <div class="col-5 col-md-3">
-                        <select id="categoriaItem" class="form-select" required>
-                            <option value="Mercearia" selected>📦 Mercearia</option>
-                            <option value="Hortifrúti">🥦 Hortifrúti</option>
-                            <option value="Açougue">🥩 Açougue</option>
-                            <option value="Laticínios">🧀 Laticínios</option>
-                            <option value="Bebidas">🥤 Bebidas</option>
-                            <option value="Limpeza">🧼 Limpeza</option>
-                            <option value="Higiene">🪥 Higiene</option>
-                            <option value="Outros">❓ Outros</option>
-                        </select>
-                    </div>
-                    <div class="col-3 col-md-2">
-                        <input type="number" id="quantidadeItem" class="form-control text-center" value="1" min="1" required />
-                    </div>
-                    <div class="col-4 col-md-2 d-grid">
-                        <button type="submit" class="btn btn-primary rounded-3 fw-bold">
-                            <i class="bi bi-plus-lg"></i>
-                        </button>
-                    </div>
-                </div>
-            </form>
+        <div class="progress dd-prog mt-3" role="progressbar" aria-label="Progresso das compras">
+            <div class="progress-bar bg-success" id="barraProgresso" style="width: 0%"></div>
         </div>
     </div>
 
-    <div class="card shadow-sm border-0 rounded-4">
-        <div class="card-body p-0" id="cardCorpoLista">
-
-            @if (Model == null || !Model.Any())
-            {
-                <div class="text-center py-5 text-muted" id="msgListaVazia">
-                    <i class="bi bi-basket fs-1 text-secondary opacity-50 mb-2 d-block"></i>
-                    <p class="mb-0 small fw-bold">Nenhum item adicionado ainda.</p>
-                    <span class="text-muted small" style="font-size: 0.75rem;">Vá digitando acima para povoar a lista.</span>
-                </div>
-            }
-            else
-            {
-                <div class="list-group list-group-flush rounded-4 overflow-hidden" id="containerListaGrupo">
-                    @foreach (var item in Model)
+    @* ===== Adicionar ===== *@
+    <form id="formAdicionarItem" class="dd-card p-3 mb-3 dd-sticky shadow-sm" onsubmit="adicionarItem(event)">
+        @Html.AntiForgeryToken()
+        <input type="hidden" id="visaoAtual" value="@visaoAtual" />
+        <div class="row g-2 align-items-center">
+            <div class="col-12 col-md-5">
+                <input type="text" id="nomeItem" class="form-control form-control-lg" list="historicoItens" placeholder="O que falta? (Enter adiciona)" required maxlength="100" autocomplete="off" autofocus />
+                <datalist id="historicoItens">
+                    @foreach (var nome in catalogo.Keys.OrderBy(x => x))
                     {
-                        var classeRiscado = item.Comprado ? "text-decoration-line-through text-muted bg-light-subtle" : "text-dark";
-                        var iconeCheck = item.Comprado ? "bi-check-circle-fill text-success" : "bi-circle text-secondary";
-
-                        <div class="list-group-item d-flex justify-content-between align-items-center p-3 transition-all @classeRiscado" id="item-row-@item.Id">
-                            <div class="d-flex align-items-center flex-grow-1">
-                                <i class="bi @iconeCheck fs-5 me-3" style="cursor: pointer;" onclick="alternarEstadoComprado(@item.Id)" id="check-icon-@item.Id"></i>
-                                <div>
-                                    <span class="fw-bold fs-6 d-block" id="nome-item-@item.Id">@item.Nome</span>
-                                    <span class="badge bg-light text-secondary border border-secondary-subtle" style="font-size: 0.65rem;">
-                                        @item.Categoria
-                                    </span>
-                                </div>
-                            </div>
-
-                            <div class="d-flex align-items-center gap-2">
-                                <input type="number" class="form-control form-control-sm text-center fw-bold"
-                                       value="@item.Quantidade" min="1" style="width: 60px; border-radius: 6px;"
-                                       onchange="atualizarQuantidadeItem(@item.Id, this.value)" />
-
-                                <button type="button" class="btn btn-link btn-sm text-danger p-0 ms-2 opacity-75 opacity-100-hover" onclick="deletarItemLista(@item.Id)">
-                                    <i class="bi bi-trash3-fill fs-6"></i>
-                                </button>
-                            </div>
-                        </div>
+                        <option value="@nome"></option>
                     }
-                </div>
-            }
+                </datalist>
+            </div>
+            <div class="col-7 col-md-4">
+                <select id="categoriaItem" class="form-select form-select-lg" aria-label="Categoria"></select>
+            </div>
+            <div class="col-3 col-md-1">
+                <input type="number" id="quantidadeItem" class="form-control form-control-lg text-center px-1" value="1" min="1" max="999" required aria-label="Quantidade" />
+            </div>
+            <div class="col-2 col-md-2 d-grid">
+                <button type="submit" class="btn btn-primary btn-lg fw-bold" title="Adicionar"><i class="bi bi-plus-lg"></i></button>
+            </div>
         </div>
+    </form>
+
+    @* ===== Lista ===== *@
+    <div class="dd-card overflow-hidden mb-3">
+        <div class="p-2 border-bottom position-relative" style="border-color: var(--bs-border-color-translucent) !important;">
+            <i class="bi bi-search position-absolute top-50 start-0 translate-middle-y ms-4 text-muted"></i>
+            <input type="search" id="filtroLista" class="form-control border-0 bg-transparent ps-5" placeholder="Filtrar a lista" oninput="render()" aria-label="Filtrar a lista" />
+        </div>
+        <div id="listaPendentes"></div>
+    </div>
+
+    @* ===== Comprados ===== *@
+    <div class="dd-card overflow-hidden" id="blocoComprados" style="display: none;">
+        <div class="d-flex justify-content-between align-items-center px-3 py-2">
+            <button type="button" class="btn btn-link text-decoration-none fw-bold p-0 text-body" data-bs-toggle="collapse" data-bs-target="#listaComprados">
+                <i class="bi bi-check2-all text-success me-1"></i> Comprados (<span id="qtdComprados">0</span>)
+            </button>
+            <button type="button" class="btn btn-sm btn-outline-danger rounded-pill px-3" onclick="removerComprados()">
+                <i class="bi bi-trash3 me-1"></i> Limpar
+            </button>
+        </div>
+        <div id="listaComprados" class="collapse"></div>
+        <div class="px-3 pb-2 small text-muted">Toque no ↩ para devolver um item à lista. Itens comprados ficam salvos para você repor depois.</div>
     </div>
 </div>
 
-<style>
-    .transition-all {
-        transition: all 0.2s ease-in-out;
-    }
-
-    .opacity-100-hover:hover {
-        opacity: 1 !important;
-    }
-</style>
-
 <script>
-    // 1. ADIÇÃO EM LOTE ULTRA RÁPIDA
-    function adicionarItemLote(event) {
-        event.preventDefault();
+    const CATEGORIAS = [
+        ['Hortifrúti', '🥦'], ['Açougue', '🥩'], ['Laticínios', '🧀'], ['Padaria', '🥖'], ['Mercearia', '📦'],
+        ['Congelados', '🧊'], ['Bebidas', '🥤'], ['Limpeza', '🧼'], ['Higiene', '🪥'], ['Outros', '❓']
+    ];
+    const CATALOGO = Object.fromEntries(Object.entries(@Html.Raw(Json.Serialize(catalogo))).map(([k, v]) => [k.toLowerCase(), v]));
+    let itens = @Html.Raw(Json.Serialize(itensJson));
+    let compradosNaSessao = 0;
 
-        const token = document.querySelector('input[name="__RequestVerificationToken"]').value;
-        const nome = document.getElementById('nomeItem').value;
-        const categoria = document.getElementById('categoriaItem').value;
-        const quantidade = document.getElementById('quantidadeItem').value;
-        const visao = document.getElementById('visaoAtual').value;
+    const emojiDe = cat => (CATEGORIAS.find(c => c[0] === cat) || [0, '🛍️'])[1];
+    const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const token = () => document.querySelector('#formAdicionarItem input[name="__RequestVerificationToken"]').value;
 
-        fetch('/DiaDia/AdicionarItem', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-            body: new URLSearchParams({
-                '__RequestVerificationToken': token,
-                'nome': nome,
-                'categoria': categoria,
-                'quantidade': quantidade,
-                'visao': visao
-            })
-        })
-        .then(response => response.json())
-        .then(data => {
-            if (data.id) {
-                const msgVazia = document.getElementById('msgListaVazia');
-                if (msgVazia) {
-                    document.getElementById('cardCorpoLista').innerHTML = '<div class="list-group list-group-flush rounded-4 overflow-hidden" id="containerListaGrupo"></div>';
-                }
+    function post(url, dados) {
+        const corpo = new URLSearchParams(Object.assign({ '__RequestVerificationToken': token() }, dados));
+        return fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: corpo })
+            .then(r => { if (!r.ok) throw new Error(r.status); return r; })
+            .catch(() => { alert('Não foi possível salvar. A página será recarregada.'); location.reload(); });
+    }
 
-                const novoItemHtml = `
-                    <div class="list-group-item d-flex justify-content-between align-items-center p-3 transition-all text-dark" id="item-row-${data.id}">
-                        <div class="d-flex align-items-center flex-grow-1">
-                            <i class="bi bi-circle text-secondary fs-5 me-3" style="cursor: pointer;" onclick="alternarEstadoComprado(${data.id})" id="check-icon-${data.id}"></i>
-                            <div>
-                                <span class="fw-bold fs-6 d-block" id="nome-item-${data.id}">${data.nome}</span>
-                                <span class="badge bg-light text-secondary border border-secondary-subtle" style="font-size: 0.65rem;">${data.categoria}</span>
-                            </div>
-                        </div>
-                        <div class="d-flex align-items-center gap-2">
-                            <input type="number" class="form-control form-control-sm text-center fw-bold"
-                                   value="${data.quantidade}" min="1" style="width: 60px; border-radius: 6px;"
-                                   onchange="atualizarQuantidadeItem(${data.id}, this.value)" />
-                            <button type="button" class="btn btn-link btn-sm text-danger p-0 ms-2 opacity-75 opacity-100-hover" onclick="deletarItemLista(${data.id})">
-                                <i class="bi bi-trash3-fill fs-6"></i>
-                            </button>
-                        </div>
-                    </div>`;
+    // Categorias do select
+    const selCat = document.getElementById('categoriaItem');
+    CATEGORIAS.forEach(c => selCat.add(new Option(c[1] + ' ' + c[0], c[0])));
+    selCat.value = 'Mercearia';
 
-                document.getElementById('containerListaGrupo').insertAdjacentHTML('afterbegin', novoItemHtml);
+    // Categoria automática para nomes já conhecidos
+    document.getElementById('nomeItem').addEventListener('input', e => {
+        const cat = CATALOGO[e.target.value.trim().toLowerCase()];
+        if (cat && [...selCat.options].some(o => o.value === cat)) selCat.value = cat;
+    });
 
-                document.getElementById('nomeItem').value = '';
-                document.getElementById('quantidadeItem').value = '1';
-                document.getElementById('nomeItem').focus();
-            }
+    function linhaHtml(i) {
+        const ok = i.comprado;
+        return `<div class="dd-row ${ok ? 'comprado' : ''}" id="item-${i.id}">
+            <button type="button" class="dd-check" onclick="alternar(${i.id})" aria-label="${ok ? 'Devolver à lista' : 'Marcar como comprado'}">
+                <i class="bi ${ok ? 'bi-check-lg' : ''}"></i>
+            </button>
+            <span class="dd-nome" onclick="alternar(${i.id})">${esc(i.nome)}</span>
+            ${ok ? '' : `<div class="dd-qtd">
+                <button type="button" onclick="mudarQtd(${i.id}, -1)" aria-label="Diminuir">−</button>
+                <span>${i.quantidade}</span>
+                <button type="button" onclick="mudarQtd(${i.id}, 1)" aria-label="Aumentar">+</button>
+            </div>`}
+            ${ok ? `<span class="text-muted small">${i.quantidade}x</span>` : ''}
+            <button type="button" class="dd-del" onclick="remover(${i.id})" aria-label="Excluir"><i class="bi bi-trash3-fill"></i></button>
+        </div>`;
+    }
+
+    function render() {
+        const filtro = document.getElementById('filtroLista').value.trim().toLowerCase();
+        const pendentes = itens.filter(i => !i.comprado);
+        const comprados = itens.filter(i => i.comprado);
+        const visiveis = pendentes.filter(i => i.nome.toLowerCase().includes(filtro));
+
+        const ordem = c => { const x = CATEGORIAS.findIndex(k => k[0] === c); return x < 0 ? 99 : x; };
+        const grupos = {};
+        visiveis.forEach(i => (grupos[i.categoria] = grupos[i.categoria] || []).push(i));
+
+        let html = '';
+        Object.keys(grupos).sort((a, b) => ordem(a) - ordem(b) || a.localeCompare(b)).forEach(cat => {
+            const lista = grupos[cat].sort((a, b) => a.nome.localeCompare(b.nome));
+            html += `<div class="dd-sec"><span>${emojiDe(cat)} ${esc(cat)}</span><span>${lista.length}</span></div>`;
+            html += lista.map(linhaHtml).join('');
+        });
+
+        if (!html) {
+            html = pendentes.length && filtro
+                ? '<div class="dd-vazio"><i class="bi bi-search fs-3 d-block mb-2"></i>Nada encontrado no filtro.</div>'
+                : '<div class="dd-vazio"><i class="bi bi-basket fs-1 d-block mb-2 opacity-50"></i><strong>Lista vazia.</strong><br><small>Digite acima o que falta comprar.</small></div>';
+        }
+        document.getElementById('listaPendentes').innerHTML = html;
+
+        document.getElementById('listaComprados').innerHTML = comprados
+            .sort((a, b) => a.nome.localeCompare(b.nome)).map(linhaHtml).join('');
+        document.getElementById('qtdComprados').textContent = comprados.length;
+        document.getElementById('blocoComprados').style.display = comprados.length ? '' : 'none';
+
+        const total = compradosNaSessao + pendentes.length;
+        document.getElementById('barraProgresso').style.width = (total ? Math.round(compradosNaSessao * 100 / total) : 0) + '%';
+        document.getElementById('resumoLista').textContent =
+            pendentes.length ? `${pendentes.length} ${pendentes.length === 1 ? 'item falta' : 'itens faltam'}` : 'tudo comprado';
+    }
+
+    function adicionarItem(ev) {
+        ev.preventDefault();
+        const nomeEl = document.getElementById('nomeItem');
+        const qtdEl = document.getElementById('quantidadeItem');
+        const nome = nomeEl.value.trim();
+        if (!nome) return;
+
+        post('/DiaDia/AdicionarItem', {
+            nome: nome, categoria: selCat.value, quantidade: qtdEl.value, visao: document.getElementById('visaoAtual').value
+        }).then(r => r && r.json()).then(d => {
+            if (!d) return;
+            const i = itens.findIndex(x => x.id === d.id);
+            if (i >= 0) itens[i] = d; else itens.push(d);
+            document.getElementById('filtroLista').value = '';
+            render();
+            const linha = document.getElementById('item-' + d.id);
+            if (linha) { linha.classList.add('novo'); setTimeout(() => linha.classList.remove('novo'), 900); }
+            nomeEl.value = ''; qtdEl.value = '1'; nomeEl.focus();
         });
     }
 
-    // 2. ALTERAR QUANTIDADE VIA AJAX (NOVO!)
-    function atualizarQuantidadeItem(id, novaQuantidade) {
-        if (novaQuantidade < 1) return;
-
-        fetch(`/DiaDia/AtualizarQuantidade?id=${id}&quantidade=${novaQuantidade}`, {
-            method: 'POST'
-        });
+    function alternar(id) {
+        const i = itens.find(x => x.id === id);
+        if (!i) return;
+        i.comprado = !i.comprado;
+        compradosNaSessao = Math.max(0, compradosNaSessao + (i.comprado ? 1 : -1));
+        render();
+        post('/DiaDia/AlternarComprado', { id: id });
     }
 
-    // 3. ALTERNAR COMPRADO VIA AJAX
-    function alternarEstadoComprado(id) {
-        fetch(`/DiaDia/AlternarComprado?id=${id}`, { method: 'POST' })
-        .then(response => {
-            if (response.ok) {
-                const linha = document.getElementById(`item-row-${id}`);
-                const icone = document.getElementById(`check-icon-${id}`);
-
-                if (linha.classList.contains('text-decoration-line-through')) {
-                    linha.classList.remove('text-decoration-line-through', 'text-muted', 'bg-light-subtle');
-                    linha.classList.add('text-dark');
-                    icone.classList.remove('bi-check-circle-fill', 'text-success');
-                    icone.classList.add('bi-circle', 'text-secondary');
-                } else {
-                    linha.classList.remove('text-dark');
-                    linha.classList.add('text-decoration-line-through', 'text-muted', 'bg-light-subtle');
-                    icone.classList.remove('bi-circle', 'text-secondary');
-                    icone.classList.add('bi-check-circle-fill', 'text-success');
-                }
-            }
-        });
+    function mudarQtd(id, delta) {
+        const i = itens.find(x => x.id === id);
+        if (!i) return;
+        const nova = Math.min(999, Math.max(1, i.quantidade + delta));
+        if (nova === i.quantidade) return;
+        i.quantidade = nova;
+        render();
+        post('/DiaDia/AtualizarQuantidade', { id: id, quantidade: nova });
     }
 
-    // 4. DELETAR ITEM VIA AJAX
-    function deletarItemLista(id) {
-        fetch(`/DiaDia/DeletarItem?id=${id}`, { method: 'POST' })
-        .then(response => {
-            if (response.ok) {
-                const linha = document.getElementById(`item-row-${id}`);
-                linha.style.opacity = '0';
-                setTimeout(() => { linha.remove(); }, 200);
-            }
-        });
+    function remover(id) {
+        itens = itens.filter(x => x.id !== id);
+        render();
+        post('/DiaDia/DeletarItem', { id: id });
     }
 
-    // 5. ATUALIZAÇÃO SÍNCRONA CRÍTICA AO CLICAR NO WHATSAPP (NOVO!)
+    function removerComprados() {
+        const n = itens.filter(i => i.comprado).length;
+        if (!n || !confirm(`Excluir de vez os ${n} itens comprados? Eles saem do histórico de sugestões.`)) return;
+        itens = itens.filter(i => !i.comprado);
+        compradosNaSessao = 0;
+        render();
+        post('/DiaDia/RemoverComprados', { visao: document.getElementById('visaoAtual').value });
+    }
+
+    function copiarLista() {
+        const pend = itens.filter(i => !i.comprado);
+        if (!pend.length) { alert('Não há itens pendentes para copiar.'); return; }
+
+        const ordem = c => { const x = CATEGORIAS.findIndex(k => k[0] === c); return x < 0 ? 99 : x; };
+        const cats = [...new Set(pend.map(i => i.categoria))].sort((a, b) => ordem(a) - ordem(b));
+        const texto = cats.map(c => `${emojiDe(c)} ${c.toUpperCase()}\n` +
+            pend.filter(i => i.categoria === c).sort((a, b) => a.nome.localeCompare(b.nome)).map(i => `- ${i.quantidade}x ${i.nome}`).join('\n')
+        ).join('\n\n');
+
+        (navigator.clipboard ? navigator.clipboard.writeText(texto) : Promise.reject())
+            .then(() => alert('Lista copiada!'))
+            .catch(() => prompt('Copie a lista (Ctrl+C):', texto));
+    }
+
     function dispararWhatsapp(destino) {
         const visao = document.getElementById('visaoAtual').value;
-
-        // Busca o link atualizado em tempo de clique direto na Controller
-        fetch(`/DiaDia/ObterLinksWhatsapp?visao=${visao}`)
-        .then(response => response.json())
-        .then(data => {
-            let linkFinal = (destino === 'Gabriel') ? data.linkUm : data.linkDois;
-
-            if (linkFinal) {
-                // Abre o WhatsApp Web em uma nova aba com a lista garantida e 100% atualizada
-                window.open(linkFinal, '_blank');
-            } else {
-                alert("Não há itens pendentes para enviar na lista!");
-            }
-        });
+        fetch(`/DiaDia/ObterLinksWhatsapp?visao=${encodeURIComponent(visao)}`)
+            .then(r => r.json())
+            .then(d => {
+                const link = destino === 'Gabriel' ? d.linkUm : d.linkDois;
+                if (link) window.open(link, '_blank');
+                else alert('Não há itens pendentes para enviar!');
+            });
     }
+
+    render();
 </script>

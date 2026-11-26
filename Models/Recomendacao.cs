@@ -65,33 +65,10 @@ namespace Acoes_Fiis.Models
 
         public decimal PVP => VPA > 0 ? PrecoAtual / VPA : 0;
         public decimal PL => LPA > 0 ? PrecoAtual / LPA : 0;
-        public string Status
-        {
-            get
-            {
-                // 1. Risco/Venda sempre no topo (Filtro de Segurança Inicial)
-                if (PVP > 2.5m || Roe < 0)
-                    return "Venda/Risco";
+        // Regra única compartilhada com a Carteira (ver Services/AvaliacaoAtivo.cs)
+        public string Status => Acoes_Fiis.Services.AvaliacaoAtivo.Acao(PrecoAtual, LPA, VPA, Roe).Rotulo;
 
-                // 2. Lógica de "Compra Forte"
-                if (PVP < 1.0m && Roe > 10m && PL < 15m)
-                    return "Compra Forte";
-
-                // 3. Lógica de "Compra" (Modesta)
-                if (PVP < 1.2m && Roe > 5m)
-                    return "Compra";
-
-                return "Aguardar/Neutro";
-            }
-        }
-
-        public string CorClasse => Status switch
-        {
-            "Compra Forte" => "badge bg-success",
-            "Compra" => "badge bg-info",
-            "Venda/Risco" => "badge bg-danger",
-            _ => "badge bg-secondary"
-        };
+        public string CorClasse => $"badge bg-{Acoes_Fiis.Services.AvaliacaoAtivo.Acao(PrecoAtual, LPA, VPA, Roe).Cor}";
 
         [NotMapped]
         public decimal PrecoTetoVenda

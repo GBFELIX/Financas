@@ -1,66 +1,90 @@
 ﻿@model CarteiraTotalViewModel
 
+@{
+    var inv = System.Globalization.CultureInfo.InvariantCulture;
+
+    // Liquidez imediata = Renda Fixa + saldo em conta (ações e FIIs ficam de fora: não são caixa de emergência)
+    var saldoEmConta = Model.SaldoEmConta;
+    var liquidezImediata = Math.Max(0m, Model.TotalInvestidoRendaFixa + saldoEmConta);
+
+    // Custo de sobrevivência = média das despesas (6 meses fechados) + parcela do financiamento
+    var parcelaEstimada = Model.ProjecaoFinanciamento.FirstOrDefault()?.ValorParcela ?? 0m;
+    var custoMensalTotal = Model.CustoMensalMedio + parcelaEstimada;
+}
+
 <div class="modal fade" id="modalStressTest" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
-        <div class="modal-content border-0 shadow-lg rounded-4">
+        <div class="modal-content border-0 shadow-lg rounded-4"
+             id="escudoRoot"
+             data-liquidez="@liquidezImediata.ToString("F2", inv)"
+             data-custo="@custoMensalTotal.ToString("F2", inv)"
+             data-sobra="@Model.SobraMediaMensal.ToString("F2", inv)">
             <div class="modal-header bg-info text-dark border-0 py-3">
                 <h5 class="modal-title fw-bold">
-                    <i class="bi bi-shield-lock-fill me-2"></i>Análise de Resiliência
+                    <i class="bi bi-shield-lock-fill me-2"></i>Reserva de Emergência
                 </h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
             </div>
             <div class="modal-body p-4">
-                @{
-                    // 1. Sua Liquidez Imediata (Renda Fixa + Saldo em Conta)
-                    var liquidezImediata = Model.TotalInvestidoRendaFixa + Model.PatrimonioTotalReal;
 
-                    // 2. Seu Custo de Sobrevivência (Média de Saídas + Parcela do Financiamento)
-                    var parcelaEstimada = Model.ProjecaoFinanciamento.FirstOrDefault()?.ValorParcela ?? 0;
-                    var custoMensalTotal = (Model.ResumoMensal.Select(x => x.Saidas).DefaultIfEmpty(0).Average()) + parcelaEstimada;
-
-                    // 3. O Cálculo de Sobrevivência (Meses)
-                    var mesesSobrevivencia = custoMensalTotal > 0 ? (int)(liquidezImediata / custoMensalTotal) : 0;
-                }
-
-                <div class="text-center mb-4">
-                    <label class="small text-muted text-uppercase fw-bold d-block">Sua Sobrevivência Blindada</label>
-                    <h1 class="display-4 fw-bold text-info">@mesesSobrevivencia <small class="fs-4">meses</small></h1>
-                    <p class="text-muted small">Tempo que você mantém o apartamento sem nenhuma renda nova.</p>
+                <div class="text-center mb-3">
+                    <label class="small text-muted text-uppercase fw-bold d-block">Quanto tempo você se sustenta sem renda</label>
+                    <h1 class="display-4 fw-bold text-info mb-0"><span id="escMeses">0</span> <small class="fs-4">meses</small></h1>
+                    <p class="text-muted small mb-0">Considerando todas as contas e a parcela do apartamento.</p>
                 </div>
 
-                @* Gráfico de Barras Simples (HTML/CSS) *@
-                <div class="mb-4">
-                    <label class="small text-muted text-uppercase fw-bold mb-2 d-block text-center">Composição da Reserva vs. Custos</label>
-                    <div class="progress rounded-pill" style="height: 30px; font-size: 0.7rem;">
-                        <div class="progress-bar bg-info" role="progressbar" style="width: 70%;" title="Custo Mensal">Custo Mensal: @custoMensalTotal.ToString("C2")</div>
-                        <div class="progress-bar bg-dark opacity-25" role="progressbar" style="width: 30%;"></div>
+                @* Meta *@
+                <div class="d-flex justify-content-between align-items-center mb-2">
+                    <label class="small text-muted text-uppercase fw-bold mb-0">Meta da reserva</label>
+                    <div class="btn-group btn-group-sm" role="group" id="escMetaGrupo">
+                        <button type="button" class="btn btn-outline-info" data-meta="3">3m</button>
+                        <button type="button" class="btn btn-outline-info active" data-meta="6">6m</button>
+                        <button type="button" class="btn btn-outline-info" data-meta="9">9m</button>
+                        <button type="button" class="btn btn-outline-info" data-meta="12">12m</button>
                     </div>
                 </div>
+                <div class="progress rounded-pill mb-1" style="height: 22px;">
+                    <div id="escBarra" class="progress-bar bg-info text-dark fw-bold" role="progressbar" style="width: 0%">0%</div>
+                </div>
+                <div class="d-flex justify-content-between small text-muted mb-4">
+                    <span>Tem <strong id="escTem">—</strong></span>
+                    <span>Meta <strong id="escAlvo">—</strong></span>
+                </div>
 
-                <div class="row g-2 mb-4">
+                <div class="row g-2 mb-3">
                     <div class="col-12">
                         <div class="p-3 border rounded-4 bg-light">
                             <div class="d-flex justify-content-between align-items-center mb-2">
-                                <span class="small">Sua Liquidez Total:</span>
+                                <span class="small">Renda Fixa:</span>
+                                <span class="fw-bold text-dark">@Model.TotalInvestidoRendaFixa.ToString("C2")</span>
+                            </div>
+                            <div class="d-flex justify-content-between align-items-center mb-2">
+                                <span class="small">Saldo em conta:</span>
+                                <span class="fw-bold @(saldoEmConta < 0 ? "text-danger" : "text-dark")">@saldoEmConta.ToString("C2")</span>
+                            </div>
+                            <div class="d-flex justify-content-between align-items-center mb-2 pt-2 border-top">
+                                <span class="small">Liquidez total:</span>
                                 <span class="fw-bold text-dark">@liquidezImediata.ToString("C2")</span>
                             </div>
+                            <div class="d-flex justify-content-between align-items-center mb-2">
+                                <span class="small">Despesas mensais (média de 6 meses):</span>
+                                <span class="fw-bold text-danger">@Model.CustoMensalMedio.ToString("C2")</span>
+                            </div>
                             <div class="d-flex justify-content-between align-items-center">
-                                <span class="small">Sua Parcela (Price):</span>
+                                <span class="small">Parcela do apartamento:</span>
                                 <span class="fw-bold text-danger">@parcelaEstimada.ToString("C2")</span>
                             </div>
                         </div>
                     </div>
                 </div>
 
+                <div class="small text-center text-muted mb-3" id="escProjecao"></div>
+
                 @* Veredito *@
-                <div class="alert @(mesesSobrevivencia >= 6 ? "alert-success" : "alert-warning") border-0 rounded-4">
+                <div id="escVeredito" class="alert alert-warning border-0 rounded-4 mb-0">
                     <div class="d-flex">
-                        <i class="bi @(mesesSobrevivencia >= 6 ? "bi-check-circle" : "bi-exclamation-triangle") fs-4 me-3"></i>
-                        <small>
-                            @(mesesSobrevivencia >= 6
-                                                        ? "Sua reserva é sólida. Você pode focar 100% em amortizar ou aportar em FIIs."
-                                                        : "Atenção: Sua reserva cobre menos de 6 meses. Fortaleça seu caixa antes de grandes amortizações.")
-                        </small>
+                        <i id="escVereditoIcone" class="bi bi-exclamation-triangle fs-4 me-3"></i>
+                        <small id="escVereditoTexto"></small>
                     </div>
                 </div>
             </div>
@@ -70,3 +94,54 @@
         </div>
     </div>
 </div>
+
+<script>
+    (function () {
+        const raiz = document.getElementById('escudoRoot');
+        if (!raiz) return;
+
+        const liquidez = parseFloat(raiz.dataset.liquidez) || 0;
+        const custo = parseFloat(raiz.dataset.custo) || 0;
+        const sobra = parseFloat(raiz.dataset.sobra) || 0;
+        const moeda = v => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+        let meta = 6;
+
+        function atualizar() {
+            const meses = custo > 0 ? liquidez / custo : 0;
+            const alvo = custo * meta;
+            const falta = Math.max(0, alvo - liquidez);
+            const pct = alvo > 0 ? Math.min(100, (liquidez / alvo) * 100) : 0;
+
+            document.getElementById('escMeses').textContent = meses.toLocaleString('pt-BR', { maximumFractionDigits: 1 });
+            document.getElementById('escTem').textContent = moeda(liquidez);
+            document.getElementById('escAlvo').textContent = custo > 0 ? moeda(alvo) : '—';
+
+            const barra = document.getElementById('escBarra');
+            barra.style.width = pct.toFixed(0) + '%';
+            barra.textContent = pct.toFixed(0) + '%';
+
+            const proj = document.getElementById('escProjecao');
+            if (custo <= 0) proj.textContent = 'Sem despesas registradas nos últimos 6 meses para calcular.';
+            else if (falta <= 0) proj.textContent = 'Meta de ' + meta + ' meses atingida.';
+            else if (sobra > 0) proj.textContent = 'Faltam ' + moeda(falta) + '. Com sua sobra média de ' + moeda(sobra) + '/mês, você completa em ~' + Math.ceil(falta / sobra) + ' meses.';
+            else proj.textContent = 'Faltam ' + moeda(falta) + '. Sua sobra média mensal está zerada: reveja o orçamento para formar a reserva.';
+
+            const ok = custo > 0 && meses >= meta;
+            document.getElementById('escVeredito').className = 'alert border-0 rounded-4 mb-0 ' + (ok ? 'alert-success' : 'alert-warning');
+            document.getElementById('escVereditoIcone').className = 'bi fs-4 me-3 ' + (ok ? 'bi-check-circle' : 'bi-exclamation-triangle');
+            document.getElementById('escVereditoTexto').textContent = ok
+                ? 'Reserva sólida para ' + meta + ' meses. Você pode focar em amortizar o financiamento ou aportar em FIIs.'
+                : 'Sua reserva cobre menos que a meta de ' + meta + ' meses. Fortaleça o caixa antes de grandes amortizações.';
+        }
+
+        document.querySelectorAll('#escMetaGrupo button').forEach(function (botao) {
+            botao.addEventListener('click', function () {
+                meta = parseInt(botao.dataset.meta, 10) || 6;
+                document.querySelectorAll('#escMetaGrupo button').forEach(b => b.classList.toggle('active', b === botao));
+                atualizar();
+            });
+        });
+
+        atualizar();
+    })();
+</script>

@@ -21,21 +21,10 @@
 
     @{
         var hoje = DateTime.Now;
-        var parcelaAtual = Model.Projecao?.FirstOrDefault(p => p.Data.Month == hoje.Month && p.Data.Year == hoje.Year);
-        decimal saldoExibicao;
-
-        if (parcelaAtual != null)
-        {
-            saldoExibicao = parcelaAtual.SaldoDevedorRestante;
-        }
-        else
-        {
-            saldoExibicao = Model.ValorImovel - Model.ValorEntrada;
-        }
-
-        var totalParcelas = Model.Projecao?.Count ?? 0;
-        var parcelasPagas = parcelaAtual != null ? parcelaAtual.Numero - 1 : 0;
-        var progresso = (totalParcelas > 0) ? (parcelasPagas * 100 / totalParcelas) : 0;
+        var resumo = (Acoes_Fiis.Services.ResumoFinanciamento)ViewBag.Resumo;
+        var totalParcelas = resumo.Projecao.Count;
+        var parcelasPagas = resumo.ParcelasPagas;
+        var saldoExibicao = resumo.SaldoAtual;
     }
 
     <!-- Cards de Progresso Superior -->
@@ -43,24 +32,44 @@
         <div class="col-md-12">
             <div class="card border-0 shadow-sm bg-light rounded-4">
                 <div class="card-body p-4">
-                    <div class="row text-center g-3 mt-2">
-                        <div class="col-md-4 border-end">
+                    <div class="progress mb-4" style="height: 10px;" role="progressbar" aria-label="Progresso">
+                        <div class="progress-bar bg-success" style="width: @resumo.ProgressoPct%"></div>
+                    </div>
+                    <div class="row text-center g-3">
+                        <div class="col-6 col-md-3 border-end">
                             <small class="text-muted d-block text-uppercase fw-semibold" style="font-size: 0.7rem;">Parcelas Restantes</small>
-                            <strong class="fs-4 text-dark">@(totalParcelas - parcelasPagas)</strong>
+                            <strong class="fs-4 text-dark">@resumo.ParcelasRestantes</strong>
+                            <small class="text-muted d-block">@parcelasPagas de @totalParcelas pagas</small>
                         </div>
-                        <div class="col-md-4 border-end">
+                        <div class="col-6 col-md-3 border-end">
                             <small class="text-muted d-block text-uppercase fw-semibold" style="font-size: 0.7rem;">Saldo Devedor Atual</small>
                             <strong class="fs-4 text-danger">@saldoExibicao.ToString("C2")</strong>
-                            @if (parcelaAtual == null && Model.Projecao != null && Model.Projecao.Any() && Model.Projecao.First().Data > hoje)
+                            @if (parcelasPagas == 0 && totalParcelas > 0)
                             {
                                 <span class="badge bg-secondary d-inline-block mt-1">Aguardando Início</span>
                             }
                         </div>
-                        <div class="col-md-4">
+                        <div class="col-6 col-md-3 border-end">
+                            <small class="text-muted d-block text-uppercase fw-semibold" style="font-size: 0.7rem;">Total de Juros</small>
+                            <strong class="fs-4 text-dark">@resumo.TotalJuros.ToString("C2")</strong>
+                            <small class="text-muted d-block">Total a pagar: @resumo.TotalPago.ToString("C2")</small>
+                        </div>
+                        <div class="col-6 col-md-3">
                             <small class="text-muted d-block text-uppercase fw-semibold" style="font-size: 0.7rem;">Previsão de Quitação</small>
-                            <strong class="fs-4 text-dark">@(Model.Projecao?.LastOrDefault()?.Data.ToString("MM/yyyy") ?? "-")</strong>
+                            <strong class="fs-4 text-dark">@(resumo.Quitacao?.ToString("MM/yyyy") ?? "-")</strong>
                         </div>
                     </div>
+                    @if (resumo.EconomiaJuros > 0)
+                    {
+                        <div class="alert alert-success border-0 small mt-4 mb-0">
+                            <i class="bi bi-piggy-bank me-1"></i>
+                            Com os aportes extras você economiza <strong>@resumo.EconomiaJuros.ToString("C2")</strong> em juros
+                            @if (resumo.MesesEconomizados > 0)
+                            {
+                                <span>e quita <strong>@resumo.MesesEconomizados meses</strong> antes (sem aportes seriam @resumo.MesesSemExtras parcelas).</span>
+                            }
+                        </div>
+                    }
                 </div>
             </div>
         </div>
@@ -76,7 +85,7 @@
                 <input type="hidden" name="priceId" value="@Model.Id" />
                 <div class="col-md-4">
                     <label class="form-label fw-semibold">Número do Mês Alvo</label>
-                    <input type="number" name="mes" class="form-control" min="1" max="@totalParcelas" placeholder="Ex: 12 (Mês 12 do contrato)" required>
+                    <input type="number" name="mes" class="form-control" min="1" max="@Model.PrazoMeses" placeholder="Ex: 12 (Mês 12 do contrato)" required>
                 </div>
                 <div class="col-md-4">
                     <label class="form-label fw-semibold">Valor do Aporte (R$)</label>
@@ -189,9 +198,10 @@
                                 @foreach (var p in Model.Projecao)
                                 {
                                     bool ehMesActual = (p.Data.Month == hoje.Month && p.Data.Year == hoje.Year);
+                                    bool jaPaga = p.Data < new DateTime(hoje.Year, hoje.Month, 1);
 
                                     // AJUSTE: Se for o mês atual, a linha ganha o id="linhaMesAtual"
-                                    <tr id="@(ehMesActual ? "linhaMesAtual" : "")" class="@(ehMesActual ? "table-warning border-start border-end border-primary fw-semibold animate-pulse" : "")">
+                                    <tr id="@(ehMesActual ? "linhaMesAtual" : "")" class="@(ehMesActual ? "table-warning border-start border-end border-primary fw-semibold" : (jaPaga ? "opacity-50" : ""))">
                                         <td class="text-start ps-3">
                                             <span class="fw-bold">@p.Numero</span>
                                             @if (ehMesActual)

@@ -1,15 +1,13 @@
 ﻿using Acoes_Fiis.Data;
 using Acoes_Fiis.Models;
 using Acoes_Fiis.Services;
-using Flurl;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Rendering;
 using Microsoft.EntityFrameworkCore;
 using System;
-using System.Collections;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
-using System.Reflection.Metadata;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using UglyToad.PdfPig;
@@ -21,16 +19,55 @@ namespace Acoes_Fiis.Controllers
         private readonly Acoes_FiisContext _context;
         private readonly FinanciamentoService _service;
 
-        public CarteirasController(Acoes_FiisContext context, FinanciamentoService service)
+        private const decimal FatorLiquidoIR = 0.825m;
+        private const decimal AlvoPadraoRendaFixa = 40m;
+        private const decimal AlvoPadraoFiis = 40m;
+        private const decimal AlvoPadraoAcoes = 20m;
+        private static readonly string[] VisoesValidas = { "Gabriel", "Ela", "Casal" };
+
+        private readonly ConfiguracaoBanco _banco;
+
+        public CarteirasController(Acoes_FiisContext context, FinanciamentoService service, ConfiguracaoBanco banco)
         {
             _context = context;
             _service = service;
+            _banco = banco;
         }
 
+        private static string NormalizarVisao(string visao)
+        {
+            return VisoesValidas.Contains(visao) ? visao : "Gabriel";
+        }
+
+        private async Task<decimal> ObterPrecoExecucaoAsync(Carteira ativo)
+        {
+            decimal preco = 0;
+            if (ativo.TipoAtivo == "Fii")
+            {
+                preco = await _context.RecomendacaoFii.AsNoTracking()
+                    .Where(x => x.Ticker == ativo.Ticker)
+                    .Select(x => x.PrecoAtual)
+                    .FirstOrDefaultAsync();
+            }
+            else if (ativo.TipoAtivo == "Acao")
+            {
+                preco = await _context.Recomendacao.AsNoTracking()
+                    .Where(x => x.Ticker == ativo.Ticker)
+                    .Select(x => x.PrecoAtual)
+                    .FirstOrDefaultAsync();
+            }
+
+            return preco == 0 ? ativo.PrecoMedio : preco;
+        }
+
+        private static bool TryParseDecimalBR(string texto, out decimal valor)
+        {
+            return decimal.TryParse(texto?.Replace("R$", "").Trim(), NumberStyles.Any, new CultureInfo("pt-BR"), out valor);
+        }
 
         public async Task<IActionResult> Index(string visao)
         {
-            if (string.IsNullOrEmpty(visao)) visao = "Gabriel";
+            visao = NormalizarVisao(visao);
             ViewBag.VisaoAtual = visao;
 
             var agora = DateTime.Now;
@@ -45,18 +82,17 @@ namespace Acoes_Fiis.Controllers
             var parametroAtual = await _context.Parametro.AsNoTracking().FirstOrDefaultAsync();
             viewModel.Parametro = parametroAtual ?? new Parametro();
 
-            var (totalRFLiquido, totalProventosVariaveis) = await ProcessarItensCarteiraAtiva(itensBanco, viewModel);
+            var metasAlocacao = await _context.MetasAlocacao.AsNoTracking().ToListAsync();
+
+            var totalProventosVariaveis = await ProcessarItensCarteiraAtiva(itensBanco, viewModel, metasAlocacao);
 
             decimal saldoFinanceiroAteHoje = ProcessarFluxoFinanceiroSaldos(financeiroData, agora, viewModel);
-
-            //decimal rendimentoLiquidoCaixinha = CalcularRendimentoCaixinhaCorrente(saldoFinanceiroAteHoje, parametroAtual, viewModel);
 
             await ProcessarAutomacoesFechamento(financeiroData, saldoFinanceiroAteHoje, totalProventosVariaveis, agora, visao, parametroAtual);
 
             ProcessarLancamentosFuturos(financeiroData, agora, viewModel);
 
-
-            decimal rendimentoCaixinha = CalcularRendimentoCaixinhaCorrente(saldoFinanceiroAteHoje, parametroAtual, viewModel, financeiroData, agora);
+            CalcularRendimentoCaixinhaCorrente(viewModel, financeiroData, agora);
 
             viewModel.PatrimonioTotalReal = viewModel.TotalPatrimonio + viewModel.TotalInvestidoRendaFixa + saldoFinanceiroAteHoje;
 
@@ -64,15 +100,103 @@ namespace Acoes_Fiis.Controllers
 
             ProcessarFinanciamentoImobiliario(financiamento, agora, viewModel);
 
+            viewModel.CustoMensalMedio = PlanejamentoFinanceiro.CustoMensalMedio(financeiroData, agora);
+            viewModel.SobraMediaMensal = PlanejamentoFinanceiro.SobraMediaMensal(financeiroData, agora);
+
             decimal totalRealRendaFixa = viewModel.PatrimonioTotalReal - viewModel.TotalPatrimonio;
             decimal totalRealFiis = ViewBag.TotalAcumuladoFiisSalvo ?? 0m;
             decimal totalRealAcoes = ViewBag.TotalAcumuladoAcoesSalvo ?? 0m;
 
             await CarregarModulosPainelFinanceiro(totalRealRendaFixa, totalRealFiis, totalRealAcoes, viewModel.PatrimonioTotalReal, visao);
 
-            await CarregarDadosAuxiliares(viewModel, visao, parametroAtual);
+            await CarregarDadosAuxiliares(viewModel, visao, metasAlocacao);
+
+            var metasFinanceiras = await _context.MetasFinanceiras.AsNoTracking()
+                .Where(m => visao == "Casal" || m.Dono == visao || m.Dono == "Casal")
+                .ToListAsync();
+            viewModel.MetasFinanceiras = metasFinanceiras
+                .OrderBy(m => m.DataAlvo ?? DateTime.MaxValue).ThenBy(m => m.Nome).ToList();
 
             return View(viewModel);
+        }
+
+        // ---------- Metas financeiras (valor alvo + prazo) ----------
+
+        private static readonly string[] DonosMeta = { "Gabriel", "Ela", "Casal" };
+
+        private IActionResult VoltarParaMetas(string visao)
+        {
+            TempData["AbrirMetas"] = true;
+            return RedirectToAction("Index", new { visao });
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> SalvarMetaFinanceira(int? id, string nome, string valorAlvo, string valorGuardado, DateTime? dataAlvo, string dono, string visao)
+        {
+            visao = NormalizarVisao(visao);
+            nome = (nome ?? string.Empty).Trim();
+
+            if (nome.Length == 0 || nome.Length > 80 || !TryParseDecimalBR(valorAlvo, out var alvo) || alvo <= 0)
+            {
+                TempData["Error"] = "Informe um nome e um valor alvo maior que zero para a meta.";
+                return VoltarParaMetas(visao);
+            }
+
+            TryParseDecimalBR(valorGuardado ?? string.Empty, out var guardado);
+            guardado = Math.Max(0m, guardado);
+            dono = DonosMeta.Contains(dono) ? dono : visao;
+
+            MetaFinanceira? meta = id.HasValue ? await _context.MetasFinanceiras.FirstOrDefaultAsync(m => m.Id == id.Value) : null;
+            if (meta == null)
+            {
+                meta = new MetaFinanceira();
+                _context.MetasFinanceiras.Add(meta);
+            }
+
+            meta.Nome = nome;
+            meta.ValorAlvo = alvo;
+            meta.ValorGuardado = guardado;
+            meta.DataAlvo = dataAlvo?.Date;
+            meta.Dono = dono;
+
+            await _context.SaveChangesAsync();
+            TempData["Success"] = $"Meta \"{nome}\" salva.";
+            return VoltarParaMetas(visao);
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> AportarMetaFinanceira(int id, string valor, string visao)
+        {
+            visao = NormalizarVisao(visao);
+            var meta = await _context.MetasFinanceiras.FirstOrDefaultAsync(m => m.Id == id);
+
+            if (meta == null || !TryParseDecimalBR(valor, out var aporte) || aporte == 0m)
+            {
+                TempData["Error"] = "Informe um valor de aporte válido.";
+                return VoltarParaMetas(visao);
+            }
+
+            meta.ValorGuardado = Math.Max(0m, meta.ValorGuardado + aporte);
+            await _context.SaveChangesAsync();
+            TempData["Success"] = $"{(aporte > 0 ? "Aporte" : "Retirada")} de {Math.Abs(aporte).ToString("C2", new CultureInfo("pt-BR"))} registrado(a) em \"{meta.Nome}\".";
+            return VoltarParaMetas(visao);
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> ExcluirMetaFinanceira(int id, string visao)
+        {
+            visao = NormalizarVisao(visao);
+            var meta = await _context.MetasFinanceiras.FirstOrDefaultAsync(m => m.Id == id);
+            if (meta != null)
+            {
+                _context.MetasFinanceiras.Remove(meta);
+                await _context.SaveChangesAsync();
+                TempData["Success"] = $"Meta \"{meta.Nome}\" excluída.";
+            }
+            return VoltarParaMetas(visao);
         }
         private (IQueryable<Carteira> Carteira, IQueryable<Financeiro> Financeiro, IQueryable<Price> Financiamento) InicializarQueriesCarteira(string visao)
         {
@@ -91,15 +215,13 @@ namespace Acoes_Fiis.Controllers
             return (queryCarteira, queryFinanceiro, queryFinanciamento);
         }
 
-        private async Task<(decimal totalRFLiquido, decimal totalProventosVariaveis)> ProcessarItensCarteiraAtiva(List<Carteira> itensBanco, CarteiraTotalViewModel viewModel)
+        private async Task<decimal> ProcessarItensCarteiraAtiva(List<Carteira> itensBanco, CarteiraTotalViewModel viewModel, List<MetaAlocacao> listaMetas)
         {
             decimal totalRFLiquido = 0;
             decimal totalProventosVariaveis = 0;
             decimal totalAcumuladoAcoes = 0;
             decimal totalAcumuladoFiis = 0;
             decimal totalAcumuladoGerais = 0;
-
-            var tickersCarteira = itensBanco.Select(x => x.Ticker).Distinct().ToList();
 
             var dicAcoes = await _context.Recomendacao.AsNoTracking()
                 .ToDictionaryAsync(x => x.Ticker);
@@ -109,10 +231,6 @@ namespace Acoes_Fiis.Controllers
 
             var dicGerais = await _context.AtivosGerais.AsNoTracking()
                 .ToDictionaryAsync(x => x.Ticker);
-
-            var acoesNaCarteira = dicAcoes.Values.ToList();
-            var fiisNaCarteira = dicFiis.Values.ToList();
-            var geraisNaCarteira = dicGerais.Values.ToList();
 
             foreach (var item in itensBanco)
             {
@@ -133,9 +251,9 @@ namespace Acoes_Fiis.Controllers
                     decimal taxaMensal = (item.TaxaRentabilidade ?? 0) / 12 / 100;
                     decimal rendimentoBruto = (item.Quantidade * item.PrecoMedio) * taxaMensal;
 
-                    viewItem.UltimoRendimento = (rendimentoBruto / item.Quantidade) * 0.825m;
+                    viewItem.UltimoRendimento = item.Quantidade > 0 ? (rendimentoBruto / item.Quantidade) * FatorLiquidoIR : 0m;
                     viewModel.TotalInvestidoRendaFixa += (item.Quantidade * item.PrecoMedio);
-                    totalRFLiquido += rendimentoBruto * 0.825m;
+                    totalRFLiquido += rendimentoBruto * FatorLiquidoIR;
                 }
                 else if (item.TipoAtivo == "Acao")
                 {
@@ -143,16 +261,11 @@ namespace Acoes_Fiis.Controllers
                     {
                         viewItem.PrecoAtual = acao.PrecoAtual;
                         viewItem.DividendYield = acao.DividendYield;
-                        decimal pl = acao.LPA > 0 ? acao.PrecoAtual / acao.LPA : 0;
-                        decimal pvp = acao.VPA > 0 ? acao.PrecoAtual / acao.VPA : 0;
-
-                        if (pl > 0 && pl < 10 && acao.Roe > 12) { viewItem.Recomendacao = "Forte Compra (Barata + ROE Alto)"; viewItem.CorBadge = "success"; }
-                        else if (pvp < 1.5m && pl < 15) { viewItem.Recomendacao = "Compra (Preço Justo)"; viewItem.CorBadge = "primary"; }
-                        else if (pl > 20 || pvp > 3.0m) { viewItem.Recomendacao = "Venda / Caro"; viewItem.CorBadge = "danger"; }
-                        else { viewItem.Recomendacao = "Neutro / Manter"; viewItem.CorBadge = "secondary"; }
+                        var avaliacao = AvaliacaoAtivo.Acao(acao.PrecoAtual, acao.LPA, acao.VPA, acao.Roe);
+                        viewItem.Recomendacao = avaliacao.Rotulo;
+                        viewItem.CorBadge = avaliacao.Cor;
 
                         totalAcumuladoAcoes += (item.Quantidade * acao.PrecoAtual);
-                        acoesNaCarteira.Add(acao);
                     }
                 }
                 else if (item.TipoAtivo == "Fii")
@@ -162,27 +275,11 @@ namespace Acoes_Fiis.Controllers
                         viewItem.UltimoRendimento = fii.UltimoRendimento;
                         viewItem.PrecoAtual = fii.PrecoAtual;
 
-                        viewItem.Recomendacao = fii.PVP switch
-                        {
-                            < 0.95m => "Forte Compra",
-                            < 1.00m => "Compra (Preço Justo)",
-                            < 1.05m => "Neutro / Manter",
-                            < 1.10m => "Aguardar / Caro",
-                            _ => "Venda / Realizar Lucro"
-                        };
-
-                        viewItem.CorBadge = viewItem.Recomendacao switch
-                        {
-                            "Forte Compra" => "success",
-                            "Compra (Preço Justo)" => "primary",
-                            "Neutro / Manter" => "secondary",
-                            "Aguardar / Caro" => "warning",
-                            "Venda / Realizar Lucro" => "danger",
-                            _ => "dark"
-                        };
+                        var avaliacaoFii = AvaliacaoAtivo.Fii(fii.PrecoAtual, fii.VPA);
+                        viewItem.Recomendacao = avaliacaoFii.Rotulo;
+                        viewItem.CorBadge = avaliacaoFii.Cor;
 
                         totalAcumuladoFiis += (item.Quantidade * fii.PrecoAtual);
-                        fiisNaCarteira.Add(fii);
                     }
                 }
                 else if (item.TipoAtivo == "Geral")
@@ -193,7 +290,6 @@ namespace Acoes_Fiis.Controllers
                         viewItem.Recomendacao = "Não Avaliado";
 
                         totalAcumuladoGerais += (item.Quantidade * ativoGeral.PrecoAtual);
-                        geraisNaCarteira.Add(ativoGeral);
                     }
                 }
 
@@ -207,17 +303,17 @@ namespace Acoes_Fiis.Controllers
             decimal totalRendaVariavelGeral = totalAcumuladoAcoes + totalAcumuladoGerais;
             decimal patrimonioTotal = viewModel.TotalInvestidoRendaFixa + totalAcumuladoFiis + totalRendaVariavelGeral;
 
-            var listaMetas = ViewBag.MetasAlocacaoLista as List<MetaAlocacao>;
+            viewModel.RendaFixaMensalLiquida = totalRFLiquido;
 
-            if (patrimonioTotal > 0 && listaMetas != null)
+            if (patrimonioTotal > 0)
             {
                 viewModel.PercentualAtualRendaFixa = (double)((viewModel.TotalInvestidoRendaFixa / patrimonioTotal) * 100);
                 viewModel.PercentualAtualFiis = (double)((totalAcumuladoFiis / patrimonioTotal) * 100);
                 viewModel.PercentualAtualAcoes = (double)((totalRendaVariavelGeral / patrimonioTotal) * 100);
 
-                double alvoRF = (double)(listaMetas.FirstOrDefault(x => x.Categoria == "Renda Fixa")?.PercentualAlvo ?? 20.0m);
-                double alvoFiis = (double)(listaMetas.FirstOrDefault(x => x.Categoria == "FIIs")?.PercentualAlvo ?? 40.0m);
-                double alvoAcoes = (double)(listaMetas.FirstOrDefault(x => x.Categoria == "Ações")?.PercentualAlvo ?? 40.0m);
+                double alvoRF = (double)(listaMetas.FirstOrDefault(x => x.Categoria == "Renda Fixa")?.PercentualAlvo ?? AlvoPadraoRendaFixa);
+                double alvoFiis = (double)(listaMetas.FirstOrDefault(x => x.Categoria == "FIIs")?.PercentualAlvo ?? AlvoPadraoFiis);
+                double alvoAcoes = (double)(listaMetas.FirstOrDefault(x => x.Categoria == "Ações")?.PercentualAlvo ?? AlvoPadraoAcoes);
 
                 double desvioRF = alvoRF - viewModel.PercentualAtualRendaFixa;
                 double desvioFiis = alvoFiis - viewModel.PercentualAtualFiis;
@@ -245,15 +341,15 @@ namespace Acoes_Fiis.Controllers
                 viewModel.SugestaoAporteJustificativa = "Adicione ativos e configure suas metas para ativar a inteligência de rebalanceamento automático.";
             }
 
-            viewModel.ListaTickersAcoes = acoesNaCarteira.OrderBy(x => x.TipoAcao).ThenBy(x => x.Ticker).ToList();
-            viewModel.ListaTickersFiis = fiisNaCarteira.OrderBy(x => x.Segmento).ThenBy(x => x.Ticker).ToList();
-            viewModel.ListaTickersGerais = geraisNaCarteira.OrderBy(x => x.ClasseAtivo).ThenBy(x => x.Ticker).ToList();
+            viewModel.ListaTickersAcoes = dicAcoes.Values.OrderBy(x => x.TipoAcao).ThenBy(x => x.Ticker).ToList();
+            viewModel.ListaTickersFiis = dicFiis.Values.OrderBy(x => x.Segmento).ThenBy(x => x.Ticker).ToList();
+            viewModel.ListaTickersGerais = dicGerais.Values.OrderBy(x => x.ClasseAtivo).ThenBy(x => x.Ticker).ToList();
 
-            return (totalRFLiquido, totalProventosVariaveis);
+            return totalProventosVariaveis;
         }
-        private decimal CalcularRendimentoCaixinhaCorrente(decimal saldoFinanceiroAteHoje, Parametro? parametro, CarteiraTotalViewModel viewModel, List<Financeiro> financeiroData, DateTime agora)
+        private void CalcularRendimentoCaixinhaCorrente(CarteiraTotalViewModel viewModel, List<Financeiro> financeiroData, DateTime agora)
         {
-            string sufixoMesAno = agora.ToString("MM/yyyy");
+            string sufixoMesAno = agora.ToString("MM/yyyy", CultureInfo.InvariantCulture);
             string descricaoRendimentoNode = $"Rendimento Automático Caixinhas - {sufixoMesAno}";
 
             var lancamentoFixaExistente = financeiroData.FirstOrDefault(x => x.Descricao == descricaoRendimentoNode);
@@ -263,23 +359,21 @@ namespace Acoes_Fiis.Controllers
             viewModel.RendaMensalTotalConsolidada = viewModel.TotalRendaMensalEstimada
                                                  + viewModel.RendaFixaMensalLiquida
                                                  + rendimentoAcumuladoAteHoje;
-
-            return rendimentoAcumuladoAteHoje;
         }
         private async Task CarregarModulosPainelFinanceiro(decimal totalRF, decimal totalFIIs, decimal totalAcoes, decimal patrimonioTotalReal, string visao)
         {
             decimal patrimonioTotal = totalRF + totalFIIs + totalAcoes;
             DateTime dataAtual = DateTime.Now;
-            string mesAnoAtual = dataAtual.ToString("MM/yyyy");
+            string mesAnoAtual = dataAtual.ToString("MM/yyyy", CultureInfo.InvariantCulture);
             var primeiroDiaMesAtual = new DateTime(dataAtual.Year, dataAtual.Month, 1);
 
             var dicionarioMetas = await _context.MetasAlocacao
             .Select(m => new { m.Categoria, m.PercentualAlvo })
             .ToDictionaryAsync(x => x.Categoria, x => x.PercentualAlvo);
 
-            decimal alvoRF = dicionarioMetas.TryGetValue("Renda Fixa", out var rf) ? rf : 40m;
-            decimal alvoFIIs = dicionarioMetas.TryGetValue("FIIs", out var fiis) ? fiis : 40m;
-            decimal alvoAcoes = dicionarioMetas.TryGetValue("Ações", out var acoes) ? acoes : 20m;
+            decimal alvoRF = dicionarioMetas.TryGetValue("Renda Fixa", out var rf) ? rf : AlvoPadraoRendaFixa;
+            decimal alvoFIIs = dicionarioMetas.TryGetValue("FIIs", out var fiis) ? fiis : AlvoPadraoFiis;
+            decimal alvoAcoes = dicionarioMetas.TryGetValue("Ações", out var acoes) ? acoes : AlvoPadraoAcoes;
 
             var painelRebalanceamento = new List<ItemRebalanceamentoViewModel>();
             if (patrimonioTotal > 0)
@@ -342,9 +436,9 @@ namespace Acoes_Fiis.Controllers
             ViewBag.HistoricoEvolucaoLabels = historicoOrdenado.Select(x => x.MesAno).ToList();
             ViewBag.HistoricoEvolucaoValores = historicoOrdenado.Select(x => x.Patrimonio).ToList();
 
-            var queryFinanceiro = _context.Financeiro.AsQueryable();
+            var queryFinanceiro = _context.Financeiro.AsNoTracking().AsQueryable();
             if (visao != "Casal")
-                queryFinanceiro = queryFinanceiro.Where(t => t.Dono == visao);
+                queryFinanceiro = queryFinanceiro.Where(t => t.Dono == visao || t.Dono == "Casal");
 
             var todasTransacoes = await queryFinanceiro
             .Select(t => new TransacaoDto
@@ -386,7 +480,7 @@ namespace Acoes_Fiis.Controllers
                 decimal despesas = mediaDespesasHistorica + despesasAvulsasPlanejadas;
 
                 patrimonioAcumulado += (entradas - despesas);
-                labelsProjecao.Add(mesAlvo.ToString("MM/yyyy"));
+                labelsProjecao.Add(mesAlvo.ToString("MM/yyyy", CultureInfo.InvariantCulture));
                 valoresProjecao.Add(patrimonioAcumulado);
             }
             ViewBag.ProjecaoFuturaLabels = labelsProjecao;
@@ -406,7 +500,7 @@ namespace Acoes_Fiis.Controllers
                 DateTime mesAnalise = inicioHistorico.AddMonths(i);
                 var rendimentosMes = todosRendimentos.Where(x => x.Data.Month == mesAnalise.Month && x.Data.Year == mesAnalise.Year).ToList();
 
-                labelsRendimentosPassado.Add(mesAnalise.ToString("MM/yyyy"));
+                labelsRendimentosPassado.Add(mesAnalise.ToString("MM/yyyy", CultureInfo.InvariantCulture));
                 valoresFixaPassado.Add(rendimentosMes.Where(x => x.Descricao.Contains("Caixinhas")).Sum(x => x.Valor));
                 valoresVariavelPassado.Add(rendimentosMes.Where(x => x.Descricao.Contains("Renda Variável")).Sum(x => x.Valor));
             }
@@ -433,7 +527,7 @@ namespace Acoes_Fiis.Controllers
                 decimal fixaProjetada = !rendimentosFuturosMes.Any(x => x.Descricao.Contains("Caixinhas")) ? mediaFixaHistorica : rendimentosFuturosMes.Where(x => x.Descricao.Contains("Caixinhas")).Sum(x => x.Valor);
                 decimal variavelProjetada = !rendimentosFuturosMes.Any(x => x.Descricao.Contains("Renda Variável")) ? mediaVariavelHistorica : rendimentosFuturosMes.Where(x => x.Descricao.Contains("Renda Variável")).Sum(x => x.Valor);
 
-                labelsRendimentosFuturo.Add(mesAlvo.ToString("MM/yyyy"));
+                labelsRendimentosFuturo.Add(mesAlvo.ToString("MM/yyyy", CultureInfo.InvariantCulture));
                 valoresFixaFuturo.Add(fixaProjetada);
                 valoresVariavelFuturo.Add(variavelProjetada);
             }
@@ -513,11 +607,10 @@ namespace Acoes_Fiis.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> SalvarParametros(decimal cdiAnual)
+        public async Task<IActionResult> SalvarParametros(decimal cdiAnual, decimal? limiteIr)
         {
-            var cultureBR = new System.Globalization.CultureInfo("pt-BR");
-            System.Threading.Thread.CurrentThread.CurrentCulture = cultureBR;
-            System.Threading.Thread.CurrentThread.CurrentUICulture = cultureBR;
+            decimal? novoLimiteIr = limiteIr.HasValue && limiteIr.Value > 0 && limiteIr.Value < 10_000_000m ? limiteIr : null;
+            var cultureBR = new CultureInfo("pt-BR");
 
             if (!ModelState.IsValid)
             {
@@ -542,19 +635,21 @@ namespace Acoes_Fiis.Controllers
                         CdiAnual = cdiAnual,
                         DataAtualizacao = DateTime.Now
                     };
+                    if (novoLimiteIr.HasValue) parametro.LimiteIsencaoIr = novoLimiteIr.Value;
                     _context.Parametro.Add(parametro);
                 }
                 else
                 {
-                    if (parametro.CdiAnual == cdiAnual)
+                    bool mudouIr = novoLimiteIr.HasValue && parametro.LimiteIsencaoIr != novoLimiteIr.Value;
+                    if (parametro.CdiAnual == cdiAnual && !mudouIr)
                     {
-                        TempData["Success"] = "O CDI informado já é o valor atual registrado.";
+                        TempData["Success"] = "Os parâmetros informados já são os valores atuais.";
                         return RedirectToAction("Index");
                     }
 
                     parametro.CdiAnual = cdiAnual;
+                    if (mudouIr) parametro.LimiteIsencaoIr = novoLimiteIr!.Value;
                     parametro.DataAtualizacao = DateTime.Now;
-                    _context.Parametro.Update(parametro);
                 }
 
                 await _context.SaveChangesAsync();
@@ -573,8 +668,8 @@ namespace Acoes_Fiis.Controllers
             bool mudouBanco = false;
 
             DateTime ultimoDiaMesAtual = new DateTime(agora.Year, agora.Month, 1).AddMonths(1).AddDays(-1);
-            string sufixoMesAno = agora.ToString("MM/yyyy");
-            string donoDestino = visao == "Casal" ? "Casal" : visao;
+            string sufixoMesAno = agora.ToString("MM/yyyy", CultureInfo.InvariantCulture);
+            string donoDestino = visao;
 
             string descricaoRendimentoNode = $"Rendimento Automático Caixinhas - {sufixoMesAno}";
 
@@ -588,7 +683,7 @@ namespace Acoes_Fiis.Controllers
             if (lancamentoFixaExistente == null)
             {
                 bool hojeEhDiaUtil = agora.DayOfWeek != DayOfWeek.Saturday && agora.DayOfWeek != DayOfWeek.Sunday;
-                decimal rendimentoDiarioLiquido = hojeEhDiaUtil ? (saldoFinanceiroAteHoje * taxaDiariaCaixinha * 0.825m) : 0m;
+                decimal rendimentoDiarioLiquido = hojeEhDiaUtil ? (saldoFinanceiroAteHoje * taxaDiariaCaixinha * FatorLiquidoIR) : 0m;
                 decimal valorInicial = Math.Round(rendimentoDiarioLiquido > 0.01m ? rendimentoDiarioLiquido : 0m, 2);
 
                 if (valorInicial > 0m)
@@ -635,7 +730,7 @@ namespace Acoes_Fiis.Controllers
 
                 if (multiplicadorDiasFinais > 0.01)
                 {
-                    decimal rendimentoPeriodo = saldoFinanceiroAteHoje * (taxaDiariaCaixinha * (decimal)multiplicadorDiasFinais) * 0.825m;
+                    decimal rendimentoPeriodo = saldoFinanceiroAteHoje * (taxaDiariaCaixinha * (decimal)multiplicadorDiasFinais) * FatorLiquidoIR;
                     decimal incrementoFinal = Math.Round(rendimentoPeriodo, 4);
 
                     if (incrementoFinal > 0m)
@@ -722,7 +817,9 @@ namespace Acoes_Fiis.Controllers
         private async Task ProcessarRadarAportes(CarteiraTotalViewModel viewModel)
         {
             var acoesBaratas = await _context.Recomendacao.AsNoTracking()
-                .Where(x => x.LPA > 0 && (x.PrecoAtual / x.LPA) < 10 && x.Roe > 12)
+                // Mesmos critérios do veredito "Compra Forte" (AvaliacaoAtivo.Acao)
+                .Where(x => x.LPA > 0 && x.VPA > 0 && (x.PrecoAtual / x.LPA) < AvaliacaoAtivo.AcaoPLForte && x.Roe > AvaliacaoAtivo.AcaoRoeForte
+                         && (x.PrecoAtual / x.VPA) <= AvaliacaoAtivo.AcaoPVPMaximo)
                 .OrderBy(x => x.PrecoAtual / x.LPA)
                 .Take(5)
                 .Select(x => new RadarAporteViewModel
@@ -736,7 +833,7 @@ namespace Acoes_Fiis.Controllers
                 .ToListAsync();
 
             var fiisDescontados = await _context.RecomendacaoFii.AsNoTracking()
-                .Where(x => x.VPA > 0 && (x.PrecoAtual / x.VPA) < 0.98m).OrderBy(x => x.PrecoAtual / x.VPA).Take(5)
+                .Where(x => x.VPA > 0 && (x.PrecoAtual / x.VPA) < AvaliacaoAtivo.FiiPVPCompra).OrderBy(x => x.PrecoAtual / x.VPA).Take(5)
                 .Select(x => new RadarAporteViewModel
                 {
                     Ticker = x.Ticker,
@@ -752,7 +849,7 @@ namespace Acoes_Fiis.Controllers
             viewModel.SugestoesAporte.AddRange(fiisDescontados);
         }
 
-        private void ProcessarFinanciamentoImobiliario(Price financiamento, DateTime agora, CarteiraTotalViewModel viewModel)
+        private void ProcessarFinanciamentoImobiliario(Price? financiamento, DateTime agora, CarteiraTotalViewModel viewModel)
         {
             if (financiamento == null) return;
 
@@ -782,11 +879,8 @@ namespace Acoes_Fiis.Controllers
             }
         }
 
-        private async Task CarregarDadosAuxiliares(CarteiraTotalViewModel viewModel, string visao, Parametro? parametroAtual)
+        private async Task CarregarDadosAuxiliares(CarteiraTotalViewModel viewModel, string visao, List<MetaAlocacao> todasAsMetas)
         {
-            viewModel.Parametro = parametroAtual ?? new Parametro();
-
-            var todasAsMetas = await _context.MetasAlocacao.AsNoTracking().ToListAsync();
             ViewBag.MetasAlocacaoLista = todasAsMetas;
             viewModel.MetaAlocacao = todasAsMetas.FirstOrDefault() ?? new MetaAlocacao();
 
@@ -812,28 +906,12 @@ namespace Acoes_Fiis.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> ComprarAtivo(int id, int quantidadeComprada, string visao)
         {
-            if (string.IsNullOrEmpty(visao)) visao = "Gabriel";
+            visao = NormalizarVisao(visao);
             if (quantidadeComprada <= 0) return RedirectToAction("Index", new { visao = visao });
 
             var ativo = await _context.Carteira.FindAsync(id);
             if (ativo == null) return RedirectToAction("Index", new { visao = visao });
-            decimal precoExecucao = 0;
-            if (ativo.TipoAtivo == "Fii")
-            {
-                precoExecucao = await _context.RecomendacaoFii.AsNoTracking()
-                    .Where(x => x.Ticker == ativo.Ticker)
-                    .Select(x => x.PrecoAtual)
-                    .FirstOrDefaultAsync();
-            }
-            else if (ativo.TipoAtivo == "Acao")
-            {
-                precoExecucao = await _context.Recomendacao.AsNoTracking()
-                    .Where(x => x.Ticker == ativo.Ticker)
-                    .Select(x => x.PrecoAtual)
-                    .FirstOrDefaultAsync();
-            }
-
-            if (precoExecucao == 0) precoExecucao = ativo.PrecoMedio;
+            decimal precoExecucao = await ObterPrecoExecucaoAsync(ativo);
 
             decimal valorTotalAporte = quantidadeComprada * precoExecucao;
             DateTime dataHoje = DateTime.Now;
@@ -841,11 +919,7 @@ namespace Acoes_Fiis.Controllers
             decimal custoTotalAntigo = ativo.Quantidade * ativo.PrecoMedio;
             ativo.Quantidade += quantidadeComprada;
 
-            ativo.PrecoMedio = ativo.Quantidade > 0
-                ? Math.Round((custoTotalAntigo + valorTotalAporte) / ativo.Quantidade, 4)
-                : precoExecucao;
-
-            _context.Update(ativo);
+            ativo.PrecoMedio = Math.Round((custoTotalAntigo + valorTotalAporte) / ativo.Quantidade, 2);
 
             var registroHistorico = new HistoricoAtivo
             {
@@ -879,9 +953,10 @@ namespace Acoes_Fiis.Controllers
         #region Processar Carrinho
 
         [HttpPost]
+        [ValidateAntiForgeryToken]
         public async Task<IActionResult> ProcessarCarrinho([FromBody] List<ItemCarrinho> carrinho, [FromQuery] string visao)
         {
-            if (string.IsNullOrEmpty(visao)) visao = "Gabriel";
+            visao = NormalizarVisao(visao);
             if (carrinho == null || !carrinho.Any()) return BadRequest("Carrinho vazio");
 
             DateTime dataHoje = DateTime.Now;
@@ -889,36 +964,15 @@ namespace Acoes_Fiis.Controllers
             foreach (var item in carrinho)
             {
                 var ativo = await _context.Carteira.FindAsync(item.Id);
-                if (ativo == null) continue;
+                if (ativo == null || item.Quantidade <= 0) continue;
 
-                decimal precoExecucao = 0;
-
-                if (ativo.TipoAtivo == "Fii")
-                {
-                    precoExecucao = await _context.RecomendacaoFii.AsNoTracking()
-                        .Where(x => x.Ticker == ativo.Ticker)
-                        .Select(x => x.PrecoAtual)
-                        .FirstOrDefaultAsync();
-                }
-                else if (ativo.TipoAtivo == "Acao")
-                {
-                    precoExecucao = await _context.Recomendacao.AsNoTracking()
-                        .Where(x => x.Ticker == ativo.Ticker)
-                        .Select(x => x.PrecoAtual)
-                        .FirstOrDefaultAsync();
-                }
-
-                if (precoExecucao == 0) precoExecucao = ativo.PrecoMedio;
+                decimal precoExecucao = await ObterPrecoExecucaoAsync(ativo);
 
                 decimal valorTotalAporte = item.Quantidade * precoExecucao;
                 decimal custoTotalAntigo = ativo.Quantidade * ativo.PrecoMedio;
 
                 ativo.Quantidade += item.Quantidade;
-                ativo.PrecoMedio = ativo.Quantidade > 0
-                    ? (custoTotalAntigo + valorTotalAporte) / ativo.Quantidade
-                    : precoExecucao;
-
-                _context.Update(ativo);
+                ativo.PrecoMedio = Math.Round((custoTotalAntigo + valorTotalAporte) / ativo.Quantidade, 2);
 
                 // Registro Histórico
                 _context.HistoricoAtivos.Add(new HistoricoAtivo
@@ -1009,30 +1063,14 @@ namespace Acoes_Fiis.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> VenderAtivo(int id, int quantidadeVendida, string visao)
         {
-            if (string.IsNullOrEmpty(visao)) visao = "Gabriel";
+            visao = NormalizarVisao(visao);
             if (quantidadeVendida <= 0) return RedirectToAction("Index", new { visao = visao });
 
             var ativo = await _context.Carteira.FindAsync(id);
             if (ativo == null) return RedirectToAction("Index", new { visao = visao });
             if (quantidadeVendida > ativo.Quantidade) return RedirectToAction("Index", new { visao = visao });
 
-            decimal precoExecucao = 0;
-            if (ativo.TipoAtivo == "Fii")
-            {
-                precoExecucao = await _context.RecomendacaoFii.AsNoTracking()
-                    .Where(x => x.Ticker == ativo.Ticker)
-                    .Select(x => x.PrecoAtual)
-                    .FirstOrDefaultAsync();
-            }
-            else if (ativo.TipoAtivo == "Acao")
-            {
-                precoExecucao = await _context.Recomendacao.AsNoTracking()
-                    .Where(x => x.Ticker == ativo.Ticker)
-                    .Select(x => x.PrecoAtual)
-                    .FirstOrDefaultAsync();
-            }
-
-            if (precoExecucao == 0) precoExecucao = ativo.PrecoMedio;
+            decimal precoExecucao = await ObterPrecoExecucaoAsync(ativo);
 
             decimal valorTotalVenda = quantidadeVendida * precoExecucao;
             DateTime dataHoje = DateTime.Now;
@@ -1045,10 +1083,6 @@ namespace Acoes_Fiis.Controllers
             if (ativo.Quantidade == 0)
             {
                 _context.Carteira.Remove(ativo);
-            }
-            else
-            {
-                _context.Update(ativo);
             }
 
             var registroHistorico = new HistoricoAtivo
@@ -1079,16 +1113,20 @@ namespace Acoes_Fiis.Controllers
             return RedirectToAction("Index", new { visao = visao });
         }
 
+        private static async Task<bool> ArquivoEhPdfAsync(IFormFile arquivo)
+        {
+            var cabecalho = new byte[5];
+            using var stream = arquivo.OpenReadStream();
+            int lidos = await stream.ReadAsync(cabecalho, 0, cabecalho.Length);
+            return lidos == 5 && System.Text.Encoding.ASCII.GetString(cabecalho) == "%PDF-";
+        }
+
         [HttpPost]
         [ValidateAntiForgeryToken]
+        [RequestSizeLimit(10 * 1024 * 1024)]
         public async Task<IActionResult> RegistrarFolhaPagamento(int ano, int mes, decimal salarioBruto, decimal descontos, IFormFile? pdfFile, string visao)
         {
-            if (string.IsNullOrEmpty(visao)) visao = "Gabriel";
-
-            // Força a cultura pt-BR na requisição de salvamento para garantir o bind correto de decimais
-            var cultureBR = new System.Globalization.CultureInfo("pt-BR");
-            System.Threading.Thread.CurrentThread.CurrentCulture = cultureBR;
-            System.Threading.Thread.CurrentThread.CurrentUICulture = cultureBR;
+            visao = NormalizarVisao(visao);
 
             if (ano < 2000 || mes < 1 || mes > 12 || salarioBruto < 0 || descontos < 0)
             {
@@ -1103,7 +1141,7 @@ namespace Acoes_Fiis.Controllers
                 string extensao = Path.GetExtension(pdfFile.FileName).ToLower();
                 bool isPdfMime = pdfFile.ContentType.Equals("application/pdf", StringComparison.OrdinalIgnoreCase);
 
-                if (!isPdfMime || extensao != ".pdf")
+                if (!isPdfMime || extensao != ".pdf" || !await ArquivoEhPdfAsync(pdfFile))
                 {
                     TempData["Error"] = "Apenas arquivos no formato PDF legítimo são permitidos.";
                     return RedirectToAction("Index", new { visao = visao });
@@ -1126,6 +1164,31 @@ namespace Acoes_Fiis.Controllers
                 caminhoSalvo = $"/uploads/contracheques/{nomeArquivo}";
             }
 
+            // Mesmo mês lançado duas vezes duplicava o rendimento no total do IRPF: atualiza o lançamento existente
+            var existente = await _context.FolhasPagamento
+                .FirstOrDefaultAsync(f => f.Ano == ano && f.Mes == mes && f.Visao == visao);
+
+            if (existente != null)
+            {
+                existente.SalarioBruto = salarioBruto;
+                existente.Descontos = descontos;
+                existente.DataRegistro = DateTime.Now;
+
+                if (caminhoSalvo != null)
+                {
+                    if (!string.IsNullOrEmpty(existente.PathPdf))
+                    {
+                        string antigo = Path.Combine(Directory.GetCurrentDirectory(), "wwwroot", existente.PathPdf.TrimStart('/'));
+                        if (System.IO.File.Exists(antigo)) System.IO.File.Delete(antigo);
+                    }
+                    existente.PathPdf = caminhoSalvo;
+                }
+
+                await _context.SaveChangesAsync();
+                TempData["Success"] = $"Folha de {mes:D2}/{ano} já existia e foi atualizada.";
+                return RedirectToAction("Index", new { visao = visao });
+            }
+
             var novaFolha = new FolhaPagamento
             {
                 Ano = ano,
@@ -1145,7 +1208,9 @@ namespace Acoes_Fiis.Controllers
         }
 
         [HttpPost]
-        public IActionResult ExtrairDadosHolerite(IFormFile? pdfFile)
+        [ValidateAntiForgeryToken]
+        [RequestSizeLimit(10 * 1024 * 1024)]
+        public async Task<IActionResult> ExtrairDadosHolerite(IFormFile? pdfFile)
         {
             if (pdfFile == null || pdfFile.Length == 0)
                 return Json(new { sucesso = false, mensagem = "Nenhum arquivo foi enviado." });
@@ -1153,22 +1218,19 @@ namespace Acoes_Fiis.Controllers
             string extensao = Path.GetExtension(pdfFile.FileName).ToLower();
             bool isPdfMime = pdfFile.ContentType.Equals("application/pdf", StringComparison.OrdinalIgnoreCase);
 
-            if (!isPdfMime || extensao != ".pdf")
+            if (!isPdfMime || extensao != ".pdf" || !await ArquivoEhPdfAsync(pdfFile))
             {
                 return Json(new { sucesso = false, mensagem = "Apenas arquivos no formato PDF legítimo são permitidos." });
             }
 
             try
             {
-                string textoExtraido = "";
+                string textoExtraido;
 
                 using (var stream = pdfFile.OpenReadStream())
                 using (var document = UglyToad.PdfPig.PdfDocument.Open(stream))
                 {
-                    foreach (var page in document.GetPages())
-                    {
-                        textoExtraido += page.Text + " ";
-                    }
+                    textoExtraido = string.Join(" ", document.GetPages().Select(p => p.Text));
                 }
 
                 string padraoBruto = @"Total\s+de\s+Proventos\s*:\s*([\d\.]+\,\d{2})";
@@ -1247,7 +1309,7 @@ namespace Acoes_Fiis.Controllers
         [HttpGet]
         public async Task<IActionResult> ObterHistoricoPorAnoJson(int ano, string visao)
         {
-            if (string.IsNullOrEmpty(visao)) visao = "Gabriel";
+            visao = NormalizarVisao(visao);
 
             var historico = await _context.FolhasPagamento
                 .Where(f => f.Ano == ano && f.Visao == visao)
@@ -1270,7 +1332,7 @@ namespace Acoes_Fiis.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> RegistrarAporteExtra(int priceId, string valor, int mesReferencia, string visao)
         {
-            if (string.IsNullOrEmpty(visao)) visao = "Gabriel";
+            visao = NormalizarVisao(visao);
 
             decimal valorConvertido = 0;
             if (!string.IsNullOrEmpty(valor))
@@ -1338,19 +1400,17 @@ namespace Acoes_Fiis.Controllers
         [HttpPost]
         public async Task<IActionResult> AtualizarTodos(string visao)
         {
-            if (string.IsNullOrEmpty(visao)) visao = "Gabriel";
+            visao = NormalizarVisao(visao);
 
             var queryCarteira = _context.Carteira.AsQueryable();
-            if (visao == "Gabriel") queryCarteira = queryCarteira.Where(x => x.Dono == "Gabriel" || x.Dono == "Casal");
-            else if (visao == "Ela") queryCarteira = queryCarteira.Where(x => x.Dono == "Ela" || x.Dono == "Casal");
+            if (visao != "Casal") queryCarteira = queryCarteira.Where(x => x.Dono == visao || x.Dono == "Casal");
 
-            var listaCarteira = await queryCarteira.ToListAsync();
+            var tickersCarteira = (await queryCarteira.Select(x => x.Ticker).ToListAsync()).ToHashSet();
             var service = new YahooService();
             int atualizados = 0;
             int pulados = 0;
 
-            var listaAcoes = await _context.Recomendacao.ToListAsync();
-            var acoesParaAtualizar = listaAcoes.Where(r => listaCarteira.Any(c => c.Ticker == r.Ticker)).ToList();
+            var acoesParaAtualizar = await _context.Recomendacao.Where(r => tickersCarteira.Contains(r.Ticker)).ToListAsync();
 
             foreach (var item in acoesParaAtualizar)
             {
@@ -1365,16 +1425,13 @@ namespace Acoes_Fiis.Controllers
                         item.Roe = dados.Roe;
                         item.DividendYield = dados.DividendYield;
                         item.DataAtualizacao = DateTime.Now;
-
-                        _context.Update(item);
                         atualizados++;
                     }
                 }
                 catch { pulados++; }
             }
 
-            var listaFiis = await _context.RecomendacaoFii.ToListAsync();
-            var fiisParaAtualizar = listaFiis.Where(r => listaCarteira.Any(c => c.Ticker == r.Ticker)).ToList();
+            var fiisParaAtualizar = await _context.RecomendacaoFii.Where(r => tickersCarteira.Contains(r.Ticker)).ToListAsync();
 
             foreach (var item in fiisParaAtualizar)
             {
@@ -1386,8 +1443,6 @@ namespace Acoes_Fiis.Controllers
                         item.PrecoAtual = dados.PrecoAtual;
                         item.VPA = dados.VPA;
                         item.DataAtualizacao = DateTime.Now;
-
-                        _context.Update(item);
                         atualizados++;
                     }
                 }
@@ -1408,25 +1463,24 @@ namespace Acoes_Fiis.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> AtualizarRendaFixa(int id, string novoMontante, string novaTaxa, string visao)
         {
-            if (string.IsNullOrEmpty(visao)) visao = "Gabriel";
+            visao = NormalizarVisao(visao);
 
             var ativo = await _context.Carteira.FindAsync(id);
 
-            if (ativo != null)
+            if (ativo != null && ativo.TipoAtivo == "RendaFixa")
             {
-                var culturaBR = new System.Globalization.CultureInfo("pt-BR");
                 bool mudouAlgo = false;
 
-                if (decimal.TryParse(novoMontante, System.Globalization.NumberStyles.Any, culturaBR, out decimal montanteDecimal))
+                if (TryParseDecimalBR(novoMontante, out decimal montanteDecimal))
                 {
-                    if (ativo.PrecoMedio != montanteDecimal || ativo.Quantidade != 1m)
+                    if (ativo.PrecoMedio != montanteDecimal || ativo.Quantidade != 1)
                     {
                         ativo.PrecoMedio = montanteDecimal;
                         ativo.Quantidade = 1; mudouAlgo = true;
                     }
                 }
 
-                if (decimal.TryParse(novaTaxa, System.Globalization.NumberStyles.Any, culturaBR, out decimal taxaDecimal))
+                if (TryParseDecimalBR(novaTaxa, out decimal taxaDecimal))
                 {
                     if (ativo.TaxaRentabilidade != taxaDecimal)
                     {
@@ -1453,13 +1507,13 @@ namespace Acoes_Fiis.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> AdicionarAtivo(string ticker, int quantidade, decimal precoMedio, decimal? taxaRentabilidade, string visao)
         {
-            if (string.IsNullOrEmpty(visao)) visao = "Gabriel";
+            visao = NormalizarVisao(visao);
             if (quantidade <= 0) return RedirectToAction(nameof(Index), new { visao = visao });
 
             ticker = ticker.Trim().ToUpper();
             DateTime dataHoje = DateTime.Now;
             decimal valorTotalAporte = quantidade * precoMedio;
-            string donoAlvo = visao == "Casal" ? "Casal" : visao;
+            string donoAlvo = visao;
 
             var ativoExistente = await _context.Carteira
             .FirstOrDefaultAsync(x => x.Ticker == ticker && x.Dono == donoAlvo);
@@ -1541,18 +1595,18 @@ namespace Acoes_Fiis.Controllers
 
         public IActionResult Create(string visao)
         {
-            if (string.IsNullOrEmpty(visao)) visao = "Gabriel";
+            visao = NormalizarVisao(visao);
             ViewBag.VisaoAtual = visao;
             return View();
         }
 
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> AdicionarRendaFixa(Carteira novoItem, string visao)
+        public async Task<IActionResult> AdicionarRendaFixa([Bind("Ticker,PrecoMedio,TaxaRentabilidade,Setor")] Carteira novoItem, string visao)
         {
-            if (string.IsNullOrEmpty(visao)) visao = "Gabriel";
+            visao = NormalizarVisao(visao);
 
-            string donoAlvo = visao == "Casal" ? "Casal" : visao;
+            string donoAlvo = visao;
             novoItem.Dono = donoAlvo;
 
             ModelState.Remove("Dono");
@@ -1616,8 +1670,12 @@ namespace Acoes_Fiis.Controllers
         }
 
         [HttpPost]
+        [ValidateAntiForgeryToken]
         public async Task<IActionResult> ForcarBackupAgora()
         {
+            if (!_banco.BackupLocalHabilitado)
+                return BadRequest("Backup para o Drive indisponível no modo Azure (o Azure SQL faz backup automático).");
+
             var config = await _context.ConfiguracaoBackups.FirstOrDefaultAsync();
             if (config == null || !Directory.Exists(config.CaminhoPastaLocal))
             {
@@ -1645,12 +1703,7 @@ namespace Acoes_Fiis.Controllers
 
                 if (System.IO.File.Exists(caminhoTemporarioSql))
                 {
-                    if (System.IO.File.Exists(caminhoFinalDrive))
-                    {
-                        System.IO.File.Delete(caminhoFinalDrive);
-                    }
-
-                    System.IO.File.Move(caminhoTemporarioSql, caminhoFinalDrive);
+                    System.IO.File.Move(caminhoTemporarioSql, caminhoFinalDrive, overwrite: true);
                 }
 
                 config.UltimoBackup = DateTime.Now;
@@ -1668,8 +1721,8 @@ namespace Acoes_Fiis.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> Create(Carteira carteira, string visao)
         {
-            if (string.IsNullOrEmpty(visao)) visao = "Gabriel";
-            if (string.IsNullOrEmpty(carteira.Dono)) carteira.Dono = visao == "Casal" ? "Casal" : visao;
+            visao = NormalizarVisao(visao);
+            if (string.IsNullOrEmpty(carteira.Dono)) carteira.Dono = visao;
 
             ModelState.Remove("Dono");
 
@@ -1687,7 +1740,7 @@ namespace Acoes_Fiis.Controllers
 
         public async Task<IActionResult> Edit(int? id, string visao)
         {
-            if (string.IsNullOrEmpty(visao)) visao = "Gabriel";
+            visao = NormalizarVisao(visao);
             ViewBag.VisaoAtual = visao;
 
             if (id == null) return NotFound();
@@ -1702,7 +1755,7 @@ namespace Acoes_Fiis.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> Edit(int id, Carteira carteira, string visao)
         {
-            if (string.IsNullOrEmpty(visao)) visao = "Gabriel";
+            visao = NormalizarVisao(visao);
             if (id != carteira.Id) return NotFound();
 
             ModelState.Remove("Dono");
@@ -1732,7 +1785,7 @@ namespace Acoes_Fiis.Controllers
 
         public async Task<IActionResult> Delete(int? id, string visao)
         {
-            if (string.IsNullOrEmpty(visao)) visao = "Gabriel";
+            visao = NormalizarVisao(visao);
             ViewBag.VisaoAtual = visao;
 
             if (id == null) return NotFound();
@@ -1747,7 +1800,7 @@ namespace Acoes_Fiis.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> DeleteConfirmed(int id, string visao)
         {
-            if (string.IsNullOrEmpty(visao)) visao = "Gabriel";
+            visao = NormalizarVisao(visao);
 
             var carteira = new Carteira { Id = id };
             _context.Entry(carteira).State = EntityState.Deleted;
@@ -1767,7 +1820,7 @@ namespace Acoes_Fiis.Controllers
 
         public async Task<IActionResult> BaixarExcel(string visao)
         {
-            if (string.IsNullOrEmpty(visao)) visao = "Gabriel";
+            visao = NormalizarVisao(visao);
 
             var query = _context.Carteira.AsNoTracking();
             if (visao != "Casal")
@@ -1792,6 +1845,7 @@ namespace Acoes_Fiis.Controllers
         }
 
         [HttpPost]
+        [ValidateAntiForgeryToken]
         public async Task<IActionResult> AlternarFavorito(int id)
         {
             var ativo = await _context.Carteira.FindAsync(id);
@@ -1803,7 +1857,6 @@ namespace Acoes_Fiis.Controllers
 
             ativo.Favorito = !ativo.Favorito;
 
-            _context.Update(ativo);
             await _context.SaveChangesAsync();
 
             // Retorna o novo status para o JavaScript atualizar a cor
@@ -1813,6 +1866,8 @@ namespace Acoes_Fiis.Controllers
         [HttpGet]
         public async Task<IActionResult> ObterPlanejamentosPendentes(string visao)
         {
+            visao = NormalizarVisao(visao);
+
             var planos = await _context.PlanejamentoCompras
                 .Where(p => p.Dono == visao && !p.Comprado)
                 .OrderByDescending(p => p.DataPlanejamento)
@@ -1831,19 +1886,22 @@ namespace Acoes_Fiis.Controllers
         }
 
         [HttpPost]
+        [ValidateAntiForgeryToken]
         public async Task<IActionResult> AdicionarPlanejamento(string ticker, int quantidade, string precoReferencia, string visao)
         {
+            if (string.IsNullOrWhiteSpace(ticker) || quantidade <= 0 || !TryParseDecimalBR(precoReferencia, out decimal preco) || preco <= 0)
+            {
+                return Json(new { sucesso = false, mensagem = "Dados do planejamento inválidos." });
+            }
+
             try
             {
-                var cultureBR = new System.Globalization.CultureInfo("pt-BR");
-                decimal preco = decimal.Parse(precoReferencia.Replace("R$", "").Trim(), cultureBR);
-
                 var plano = new PlanejamentoCompra
                 {
-                    Ticker = ticker,
+                    Ticker = ticker.Trim().ToUpper(),
                     Quantidade = quantidade,
                     PrecoReferencia = preco,
-                    Dono = visao ?? "Gabriel"
+                    Dono = NormalizarVisao(visao)
                 };
 
                 _context.PlanejamentoCompras.Add(plano);
@@ -1858,6 +1916,7 @@ namespace Acoes_Fiis.Controllers
         }
 
         [HttpPost]
+        [ValidateAntiForgeryToken]
         public async Task<IActionResult> ConcluirPlanejamento(int id)
         {
             var plano = await _context.PlanejamentoCompras.FindAsync(id);

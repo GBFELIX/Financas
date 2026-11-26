@@ -1,274 +1,392 @@
 ﻿@model Acoes_Fiis.Models.CarteiraTotalViewModel
 
 @{
-    ViewData["Title"] = "Minha Carteira Profissional";
+    ViewData["Title"] = "Minha Carteira";
+
+    var pt = System.Globalization.CultureInfo.GetCultureInfo("pt-BR");
+    string visaoAtual = ViewBag.VisaoAtual as string ?? "Gabriel";
+    string nomeVisao = visaoAtual == "Ela" ? "Suely" : visaoAtual == "Casal" ? "Casal" : "Gabriel";
+
+    var itensRV = Model.Itens
+        .Where(x => x.TipoAtivo != "RendaFixa")
+        .OrderBy(x => x.TipoAtivo == "Acao" ? 0 : x.TipoAtivo == "Fii" ? 1 : 2)
+        .ThenByDescending(x => x.Favorito)
+        .ThenBy(x => x.Ticker)
+        .ToList();
+    var itensRF = Model.Itens.Where(x => x.TipoAtivo == "RendaFixa").ToList();
+
+    decimal rendaFixaMensal = Model.RendaMensalTotalConsolidada - Model.TotalRendaMensalEstimada;
+    decimal proventoMensalEstimado = Model.ProventoAnualEstimado / 12m;
+    double percentualCobertura = Model.SaidasMesCorrente > 0 ? (double)(proventoMensalEstimado / Model.SaidasMesCorrente) * 100 : 0;
+    double larguraCobertura = Math.Min(100, Math.Max(0, percentualCobertura));
+    decimal totalInvestidoRV = itensRV.Sum(x => x.Quantidade * x.PrecoMedio);
+    decimal rendaRVMensal = itensRV.Sum(x => x.ProventoMensalEstimado);
+    double rentabilidadeRV = totalInvestidoRV > 0 ? (double)(Model.TotalLucro / totalInvestidoRV) * 100 : 0;
+    bool lucro = Model.TotalLucro >= 0;
+
+    string UrlInvestidor10(Acoes_Fiis.Models.CarteiraItemViewModel i)
+    {
+        string t = i.Ticker.ToLower();
+        if (i.TipoAtivo == "Acao") return $"https://investidor10.com.br/acoes/{t}/";
+        if (i.TipoAtivo == "Fii") return $"https://investidor10.com.br/fiis/{t}";
+        if (i.TipoAtivo != "Geral") return null;
+
+        string limpo = t.Replace(".sa", "").Replace("-usd", "").Replace("=x", "");
+        string categoria = "acoes";
+        if (limpo == "btc") { categoria = "criptomoedas"; limpo = "bitcoin"; }
+        else if (limpo == "eth") { categoria = "criptomoedas"; limpo = "ethereum"; }
+        else if (limpo == "sol") { categoria = "criptomoedas"; limpo = "solana"; }
+        else if (limpo.EndsWith("34")) categoria = "bdrs";
+        else if (limpo.EndsWith("11")) categoria = "etfs";
+        else if (limpo == "usdbrl") { categoria = "cambio/USD-BRL"; limpo = ""; }
+        return $"https://investidor10.com.br/{categoria}/{limpo}".TrimEnd('/');
+    }
 }
 
-<div class="container mt-4">
-    <div class="card border-0 shadow-sm rounded-4 bg-white mb-4">
-        <div class="card-body py-2 px-3 d-flex flex-wrap align-items-center justify-content-between gap-2">
+<link rel="stylesheet" href="~/css/carteira-modais.css" asp-append-version="true" />
+<style>
+    .cart-page { --cart-radius: 1rem; }
+    .cart-page .page-title { letter-spacing: .2px; }
+    .cart-page .kpi-card {
+        border: 1px solid var(--bs-border-color-translucent);
+        border-radius: var(--cart-radius);
+        background: #fff;
+        cursor: pointer;
+        transition: transform .15s ease, box-shadow .15s ease, border-color .15s ease;
+    }
+    .cart-page .kpi-card:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 .6rem 1.2rem rgba(33, 37, 41, .08);
+        border-color: rgba(13, 110, 253, .35);
+    }
+    .cart-page .kpi-icon {
+        width: 40px; height: 40px;
+        display: inline-flex; align-items: center; justify-content: center;
+        border-radius: .75rem; font-size: 1.15rem;
+    }
+    .cart-page .kpi-label { font-size: .7rem; letter-spacing: .06em; text-transform: uppercase; font-weight: 700; color: #6c757d; }
+    .cart-page .kpi-value { font-size: 1.65rem; font-weight: 700; line-height: 1.15; color: #212529; font-variant-numeric: tabular-nums; }
+    .cart-page .kpi-foot { font-size: .75rem; color: #6c757d; }
+    .cart-page .kpi-hint { font-size: .65rem; letter-spacing: .06em; text-transform: uppercase; color: #adb5bd; font-weight: 700; }
+    .cart-page .panel { border: 1px solid var(--bs-border-color-translucent); border-radius: var(--cart-radius); overflow: hidden; background: #fff; }
+    .cart-page .panel-header { padding: .9rem 1.25rem; background: #fff; border-bottom: 1px solid var(--bs-border-color-translucent); }
+    .cart-page .tbl thead th {
+        font-size: .68rem; letter-spacing: .06em; text-transform: uppercase; font-weight: 700;
+        color: #6c757d; background: #f8f9fa; border-bottom: 1px solid #e9ecef; white-space: nowrap; padding: .7rem .75rem;
+    }
+    .cart-page .tbl tbody td { padding: .65rem .75rem; font-variant-numeric: tabular-nums; }
+    .cart-page .tbl tfoot td { background: #f8f9fa; font-weight: 700; padding: .7rem .75rem; border-top: 2px solid #e9ecef; }
+    .cart-page .tbl .grupo-row td {
+        background: #f1f3f5; font-size: .68rem; letter-spacing: .08em; text-transform: uppercase;
+        font-weight: 700; color: #495057; padding: .4rem .75rem;
+    }
+    .cart-page .ticker-cell { cursor: pointer; white-space: nowrap; }
+    .cart-page .ticker-cell:hover { color: var(--bs-primary) !important; }
+    .cart-page .acoes-ativo .btn { --bs-btn-padding-x: .5rem; --bs-btn-padding-y: .25rem; }
+    .cart-page .dropdown-item:hover { background-color: #f8f9fa; }
+    .cart-page .dropdown-item i { font-size: 1rem; }
+    .cart-page .empty-state { padding: 2.5rem 1rem; color: #adb5bd; text-align: center; }
+    .cart-page .empty-state i { font-size: 2rem; display: block; margin-bottom: .5rem; }
+</style>
 
-            <div class="d-flex align-items-center gap-2">
-                <div class="rounded-3 p-2 bg-primary bg-opacity-10 text-primary d-flex align-items-center justify-content-center" style="width: 36px; height: 36px;">
-                    <i class="bi bi-wallet2 fs-5"></i>
-                </div>
-                <h5 class="fw-bold text-dark mb-0 tracking-wide" style="font-size: 1.1rem;">Minha Carteira</h5>
+<div class="container mt-4 cart-page">
+
+    @* ===== Cabeçalho da página ===== *@
+    <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4">
+        <div class="d-flex align-items-center gap-3">
+            <div class="kpi-icon bg-primary bg-opacity-10 text-primary"><i class="bi bi-wallet2"></i></div>
+            <div>
+                <h4 class="page-title fw-bold text-dark mb-0">Minha Carteira</h4>
+                <small class="text-muted">Visão: <span class="fw-semibold text-dark">@nomeVisao</span> · atualizado em @DateTime.Now.ToString("dd/MM/yyyy")</small>
+            </div>
+        </div>
+
+        <div class="d-flex flex-wrap align-items-center gap-2">
+            <button type="button" class="btn btn-outline-dark d-inline-flex align-items-center gap-2 rounded-pill px-3 fw-semibold"
+                    data-bs-toggle="modal" data-bs-target="#modalCarrinho">
+                <i class="bi bi-cart3"></i> Carrinho
+                <span id="cartCount" class="badge text-bg-dark rounded-pill">0</span>
+                <span class="border-start ps-2 small" id="cartTotalHeader">R$ 0,00</span>
+            </button>
+
+            <div class="dropdown">
+                <button type="button" class="btn btn-outline-secondary dropdown-toggle d-inline-flex align-items-center gap-2 rounded-pill px-3 fw-semibold"
+                        data-bs-toggle="dropdown" aria-expanded="false">
+                    <i class="bi bi-sliders"></i> Ferramentas
+                </button>
+                <ul class="dropdown-menu dropdown-menu-end shadow border-0 rounded-3 mt-2 p-1" style="min-width: 270px; font-size: .85rem;">
+                    <li><h6 class="dropdown-header text-uppercase text-muted fw-bold pb-1" style="font-size: .65rem;">Finanças &amp; Financiamento</h6></li>
+                    <li>
+                        <button type="button" class="dropdown-item py-2 rounded-2 d-flex align-items-center gap-2" data-bs-toggle="modal" data-bs-target="#modalResumoAnual">
+                            <i class="bi bi-calendar-check text-primary"></i> Resumo Mensal (DRE)
+                        </button>
+                    </li>
+                    <li>
+                        <button type="button" class="dropdown-item py-2 rounded-2 d-flex align-items-center gap-2" data-bs-toggle="modal" data-bs-target="#modalContraCheques">
+                            <i class="bi bi-bank text-danger"></i> Contra-Cheques
+                        </button>
+                    </li>
+                    <li>
+                        <button type="button" class="dropdown-item py-2 rounded-2 d-flex align-items-center gap-2" data-bs-toggle="modal" data-bs-target="#modalEvolucaoDivida">
+                            <i class="bi bi-graph-down-arrow text-dark"></i> Evolução da Dívida / Amortização
+                        </button>
+                    </li>
+                    <li>
+                        <button type="button" class="dropdown-item py-2 rounded-2 d-flex align-items-center gap-2" data-bs-toggle="modal" data-bs-target="#modalHistoricoAtivos">
+                            <i class="bi bi-clock-history text-secondary"></i> Histórico de Trade (Ações/FIIs)
+                        </button>
+                    </li>
+                    <li><hr class="dropdown-divider my-1"></li>
+                    <li><h6 class="dropdown-header text-uppercase text-muted fw-bold pb-1" style="font-size: .65rem;">Simulador</h6></li>
+                    <li>
+                        <button type="button" class="dropdown-item py-2 rounded-2 d-flex align-items-center gap-2" data-bs-toggle="modal" data-bs-target="#modalSimuladorDividendos">
+                            <i class="bi bi-calculator text-success"></i> Simulador de Dividendos
+                        </button>
+                    </li>
+                    <li>
+                        <button type="button" class="dropdown-item py-2 rounded-2 fw-semibold d-flex align-items-center gap-2" data-bs-toggle="modal" data-bs-target="#modalPlanejamento">
+                            <i class="bi bi-compass text-warning"></i> Futuro
+                        </button>
+                    </li>
+                    <li><hr class="dropdown-divider my-1"></li>
+                    <li><h6 class="dropdown-header text-uppercase text-muted fw-bold pb-1" style="font-size: .65rem;">Configurações</h6></li>
+                    <li>
+                        <button type="button" class="dropdown-item py-2 rounded-2 d-flex align-items-center gap-2" data-bs-toggle="modal" data-bs-target="#modalStressTest">
+                            <i class="bi bi-shield-check text-info"></i> Escudo de Emergência
+                        </button>
+                    </li>
+                    <li>
+                        <button type="button" class="dropdown-item py-2 rounded-2 d-flex align-items-center gap-2" data-bs-toggle="modal" data-bs-target="#modalParametros">
+                            <i class="bi bi-gear-fill text-secondary"></i> Ajustar Parâmetros (CDI)
+                        </button>
+                    </li>
+                    <li>
+                        <button type="button" class="dropdown-item py-2 rounded-2 d-flex align-items-center gap-2" data-bs-toggle="modal" data-bs-target="#modalBackup">
+                            <i class="bi bi-cloud-arrow-up-fill text-danger"></i> Configurar Rotina de Backup
+                        </button>
+                    </li>
+                    <li>
+                        <button type="button" class="dropdown-item py-2 rounded-2 d-flex align-items-center gap-2" data-bs-toggle="modal" data-bs-target="#modalMetas">
+                            <i class="bi bi-sliders2 text-primary"></i> Alterar Modo de Alocação
+                        </button>
+                    </li>
+                </ul>
             </div>
 
-            <div class="d-flex align-items-center gap-2">
+            <a href="https://www.investidor.b3.com.br/login?utm_source=B3_MVP&utm_medium=HM_PF&utm_campaign=menu"
+               target="_blank" rel="noopener noreferrer"
+               class="btn btn-outline-primary d-inline-flex align-items-center gap-2 rounded-pill px-3 fw-semibold">
+                <i class="bi bi-box-arrow-up-right"></i> Área do Investidor B3
+            </a>
 
-                    <div class="btn-group">
-
-                    <button type="button" class="btn btn-sm btn-danger d-inline-flex align-items-center gap-2 rounded-pill px-3 py-2 fw-bold shadow-sm me-2" data-bs-toggle="modal" data-bs-target="#modalCarrinho">
-                        <i class="bi bi-cart-fill"></i>
-                        Carrinho
-                        <span id="cartCount" class="badge bg-light text-success rounded-pill px-2">0</span>
-                        <span class="border-start border-light-subtle ps-2" id="cartTotalHeader">R$ 0,00</span>
-                    </button>
-
-                    <button type="button" class="btn btn-sm btn-outline-secondary dropdown-toggle d-inline-flex align-items-center gap-2 rounded-pill px-3 py-2 fw-semibold" data-bs-toggle="dropdown" aria-expanded="false">
-                        <i class="bi bi-sliders text-secondary"></i> Ferramentas e Análises
-                    </button>
-                    <ul class="dropdown-menu dropdown-menu-end shadow border-0 rounded-3 mt-2 p-1" style="min-width: 260px; font-size: 0.85rem;">
-                        
-                        <li>
-                            <h6 class="dropdown-header text-uppercase text-muted fw-bold pb-1" style="font-size: 0.65rem;">Finanças & Financiamento</h6>
-                        </li>
-                        <li><hr class="dropdown-divider my-1"></li>
-                        <li>
-                            <button type="button" class="dropdown-item py-2 rounded-2 text-primary d-flex align-items-center gap-2" data-bs-toggle="modal" data-bs-target="#modalResumoAnual">
-                                <i class="bi bi-calendar-check"></i> Resumo Mensal (DRE)
-                            </button>
-                        </li>
-                        <li>
-                            <button type="button" class="dropdown-item py-2 rounded-2 text-danger d-flex align-items-center gap-2" data-bs-toggle="modal" data-bs-target="#modalContraCheques">
-                                <i class="bi bi-bank"></i> Contra-Cheques
-                            </button>
-                        </li>
-                        <li>
-                            <button type="button" class="dropdown-item py-2 rounded-2 text-dark d-flex align-items-center gap-2" data-bs-toggle="modal" data-bs-target="#modalEvolucaoDivida">
-                                <i class="bi bi-graph-down-arrow"></i> Evolução da Dívida / Amortização
-                            </button>
-                        </li>
-                        <li>
-                            <button type="button" class="dropdown-item py-2 rounded-2 text-dark d-flex align-items-center gap-2"
-                                    data-bs-toggle="modal" data-bs-target="#modalHistoricoAtivos">
-                                <i class="bi bi-clock-history text-secondary"></i> Histórico de Trade (Ações/FIIs)
-                            </button>
-                        </li>
-                        <li><hr class="dropdown-divider my-1"></li>
-                        <li>
-                            <h6 class="dropdown-header text-uppercase text-muted fw-bold pb-1" style="font-size: 0.65rem;">Simulador</h6>
-                        </li>
-                        <li><hr class="dropdown-divider my-1"></li>
-                        <li>
-                            <button type="button" class="dropdown-item py-2 rounded-2 text-success d-flex align-items-center gap-2" data-bs-toggle="modal" data-bs-target="#modalSimuladorDividendos">
-                                <i class="bi bi-calculator"></i> Simulador de Dividendos
-                            </button>
-                        </li>
-                        <li>
-                            <button type="button" class="dropdown-item py-2 rounded-2 text-warning fw-bold d-flex align-items-center gap-2" data-bs-toggle="modal" data-bs-target="#modalPlanejamento">
-                                <i class="bi bi-compass"></i> Futuro
-                            </button>
-                        </li>
-                        <li><hr class="dropdown-divider my-1"></li>
-                        <li>
-                            <h6 class="dropdown-header text-uppercase text-muted fw-bold pb-1" style="font-size: 0.65rem;">Configurações</h6>
-                        </li>
-                        <li><hr class="dropdown-divider my-1"></li>
-                        <li>
-                            <button type="button" class="dropdown-item py-2 rounded-2 text-info fw-bold d-flex align-items-center gap-2" data-bs-toggle="modal" data-bs-target="#modalStressTest">
-                                <i class="bi bi-shield-check"></i> Escudo de Emergência
-                            </button>
-                        </li>
-                        <li>
-                            <button type="button" class="dropdown-item py-2 rounded-2 text-dark d-flex align-items-center gap-2"
-                                    data-bs-toggle="modal" data-bs-target="#modalParametros">
-                                <i class="bi bi-gear-fill text-secondary"></i> Ajustar Parâmetros (CDI)
-                            </button>
-                        </li>
-                        <li>
-                            <button type="button" class="dropdown-item py-2 rounded-2 text-danger d-flex align-items-center gap-2"
-                                    data-bs-toggle="modal" data-bs-target="#modalBackup">
-                                <i class="bi bi-cloud-arrow-up-fill"></i> Configurar Rotina de Backup
-                            </button>
-                        </li>
-                        <li>
-                            <button type="button" class="dropdown-item py-2 rounded-2 text-primary d-flex align-items-center gap-2"
-                                    data-bs-toggle="modal" data-bs-target="#modalMetas">
-                                <i class="bi bi-sliders"></i> Alterar Modo de Alocação
-                            </button>
-                        </li>
-                    </ul>
-                </div>
-
-                <a href="https://www.investidor.b3.com.br/login?utm_source=B3_MVP&utm_medium=HM_PF&utm_campaign=menu"
-                   target="_blank"
-                   rel="noopener noreferrer"
-                   class="btn btn-sm btn-primary d-inline-flex align-items-center gap-2 rounded-pill px-3 py-2 fw-bold shadow-sm">
-                    <i class="bi bi-plus-circle-fill"></i> Acessar B3
-                </a>
-
-                <button type="button" class="btn btn-sm btn-success d-inline-flex align-items-center gap-2 rounded-pill px-3 py-2 fw-bold shadow-sm" data-bs-toggle="modal" data-bs-target="#modalAdicionarAtivo">
-                    <i class="bi bi-plus-circle-fill"></i> Adicionar Ativo
-                </button>      
-
-            </div>
-
+            <button type="button" class="btn btn-success d-inline-flex align-items-center gap-2 rounded-pill px-3 fw-bold shadow-sm"
+                    data-bs-toggle="modal" data-bs-target="#modalAdicionarAtivo">
+                <i class="bi bi-plus-lg"></i> Adicionar Ativo
+            </button>
         </div>
     </div>
 
-    <style>
-        .tracking-wide {
-            letter-spacing: 0.3px;
-        }
-        .dropdown-item:hover {
-            background-color: #f8f9fa;
-        }
-
-        .dropdown-item i {
-            font-size: 1rem;
-        }
-    </style>
-
-    <div class="row mb-4 g-3">      
-        <div class="col-md-3">
-            <div class="card bg-dark text-white shadow border-0 h-100 rounded-4"
-                 style="cursor: pointer;"
-                 data-bs-toggle="modal"
-                 data-bs-target="#modalDetalhesPatrimonio"
-                 style="cursor: pointer; transition: transform 0.2s, box-shadow 0.2s;"
-                 onmouseover="this.style.transform='scale(1.02)'; this.style.boxShadow='0 .5rem 1rem rgba(0,0,0,0.15)!important';"
-                 onmouseout="this.style.transform='scale(1)'; this.style.boxShadow='none';">
-                <div class="card-body text-center p-4">
-                    <h6 class="text-uppercase small fw-bold text-info opacity-75">Patrimônio Bruto Real</h6>
-                    <h2 class="mb-1 fw-bold">R$ @((Model.PatrimonioTotalReal).ToString("N2"))</h2>
-                    @* Feedback visual sobre a data *@
-                    <small class="text-muted">
-                        <i class="bi bi-clock-history"></i> Atualizado até @DateTime.Now.ToString("dd/MM")
-                    </small>
-                </div>
-            </div>
-        </div> @* Card 1: Patrimônio com Fluxo Automático *@ 
-
-       
-        <div class="col-md-3">
-            <div class="card bg-primary text-white shadow border-0 h-100 rounded-4"
-                 style="cursor: pointer;"
-                 data-bs-toggle="modal"
-                 data-bs-target="#modalRendimentosERebalanceamento"
-                 title="Clique para ver Detalhes e Rebalanceamento"
-                 style="cursor: pointer; transition: transform 0.2s, box-shadow 0.2s;"
-                 onmouseover="this.style.transform='scale(1.02)'; this.style.boxShadow='0 .5rem 1rem rgba(0,0,0,0.15)!important';"
-                 onmouseout="this.style.transform='scale(1)'; this.style.boxShadow='none';">
-                
-
-                <div class="card-body text-center p-4">
-                    <h6 class="text-uppercase small fw-bold opacity-75">Rendimentos do Mês</h6>
-                    <h6 class="text-uppercase small fw-bold opacity-75">Fixa / Variável</h6>
-                    <h2 class="mb-1 fw-bold">
-                        R$ @((Model.RendaMensalTotalConsolidada - Model.TotalRendaMensalEstimada).ToString("N2")) - R$ @(Model.TotalRendaMensalEstimada.ToString("N2"))
-                    </h2>
-                    <div class="mt-2 pt-2 border-top border-white border-opacity-25">
-                        <small class="d-block">Ganhos (Mês): <span class="fw-bold">R$ @(Model.EntradasMesCorrente.ToString("N2"))</span></small>
-                    </div>
-                </div>
-            </div> 
-        </div>  @* Card 2: Rendimentos Mensais *@
-
-        @{
-            decimal proventoMensalEstimado = Model.ProventoAnualEstimado / 12m;
-            decimal divisorSaidas = Model.SaidasMesCorrente > 0 ? Model.SaidasMesCorrente : 1m;
-            double percentualCobertura = (double)(proventoMensalEstimado / divisorSaidas) * 100;
-        }
-
-        <div class="col-md-3">
-            <div class="card bg-info text-dark shadow border-0 h-100 rounded-4 position-relative"
-                 data-bs-toggle="modal"
-                 data-bs-target="#modalDiagnosticoAlocacao"
-                 style="cursor: pointer; transition: transform 0.2s, box-shadow 0.2s;"
-                 onmouseover="this.style.transform='scale(1.02)'; this.style.boxShadow='0 .5rem 1rem rgba(0,0,0,0.15)!important';"
-                 onmouseout="this.style.transform='scale(1)'; this.style.boxShadow='none';">
-
-                <div class="card-body text-center d-flex flex-column justify-content-between py-3">
-                    <div>
-                        <h6 class="text-uppercase small fw-bold opacity-75 mb-1">Proventos</h6>
-                        <h3 class="mb-0 fw-bold">R$ @Model.RendaMensalTotalConsolidada.ToString("N2")</h3>
-                    </div>
-
-                    <div class="mt-2 pt-2 border-top border-dark border-opacity-10">
-                        <small class="d-block text-danger fw-bold mb-1">
-                            Saídas (Mês): R$ @Model.SaidasMesCorrente.ToString("N2")
-                        </small>
-                        <span class="badge bg-dark bg-opacity-10 text-dark fw-bold fs-7 px-2 py-1 rounded-pill">
-                            <i class="bi bi-lightning-charge-fill text-warning me-1"></i>Cobre @percentualCobertura.ToString("N0")% dos gastos
-                        </span>
-                    </div>
-
-                    <div class="w-100 text-center opacity-50 mt-1" style="font-size: 0.65rem;">
-                        <span class="text-uppercase fw-bold"><i class="bi bi-pie-chart me-1"></i>Ver Divisão Carteira</span>
-                    </div>
-                </div>
-            </div>
-        </div> @* Card 3: Projeção Anual (Gatilho para o Novo Diagnóstico de Alocação) *@
-
-
-        
-        <div class="col-md-3">
-            <div class="card shadow border-0 h-100 rounded-4 @(Model.TotalLucro >= 0 ? "bg-success" : "bg-danger") text-white position-relative card-interativo"
-                 data-bs-toggle="modal"
-                 data-bs-target="#modalRadarAporte"
-                 style="cursor: pointer; transition: transform 0.2s, box-shadow 0.2s;"
-                 onmouseover="this.style.transform='scale(1.02)'; this.style.boxShadow='0 .5rem 1rem rgba(0,0,0,0.15)!important';"
-                 onmouseout="this.style.transform='scale(1)'; this.style.boxShadow='none';">
-                <div class="card-body text-center d-flex flex-column justify-content-center py-3">
-                    <h6 class="text-uppercase small fw-bold opacity-75 mb-1">Resultado RV</h6>
-                    <h3 class="mb-0 fw-bold">R$ @Model.TotalLucro.ToString("N2")</h3>
-                    <small class="opacity-90 fs-7 mt-1">Lucro/Prejuízo Total</small>
-
-                    <div class="position-absolute bottom-0 start-50 translate-middle-x mb-1 opacity-50 style-gatilho">
-                        <small style="font-size: 0.65rem;" class="text-uppercase fw-bold letter-spacing-1"><i class="bi bi-search me-1"></i>Ver Diagnóstico</small>
-                    </div>
-                </div>
-            </div>
-        </div> @* Card 4: Resultado Geral de Carteira *@
-
-
     @if (TempData["Sucesso"] != null)
     {
-        <div class="alert alert-success mt-3 alert-dismissible fade show" role="alert">
-            <i class="bi bi-check-circle-fill"></i> @TempData["Sucesso"]
-            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
-        </div> 
+        <div class="alert alert-success border-0 shadow-sm rounded-3 alert-dismissible fade show" role="alert">
+            <i class="bi bi-check-circle-fill me-2"></i>@TempData["Sucesso"]
+            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Fechar"></button>
+        </div>
     }
-    <div class="card shadow-sm border-0 mb-4">
+    @if (TempData["Erro"] != null)
+    {
+        <div class="alert alert-danger border-0 shadow-sm rounded-3 alert-dismissible fade show" role="alert">
+            <i class="bi bi-exclamation-triangle-fill me-2"></i>@TempData["Erro"]
+            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Fechar"></button>
+        </div>
+    }
 
-        <div class="card-header bg-white">
-            <h5 class="mb-0 fw-bold text-primary"><i class="bi bi-graph-up-arrow me-2"></i>Renda Variável</h5>
+    @* ===== Indicadores ===== *@
+    <div class="row g-3 mb-4">
+
+        <div class="col-12 col-md-6 col-xl-3">
+            <div class="kpi-card h-100 p-4" data-bs-toggle="modal" data-bs-target="#modalDetalhesPatrimonio" title="Ver detalhes do patrimônio">
+                <div class="d-flex justify-content-between align-items-start mb-3">
+                    <span class="kpi-label">Patrimônio bruto real</span>
+                    <span class="kpi-icon bg-dark bg-opacity-10 text-dark"><i class="bi bi-bank2"></i></span>
+                </div>
+                <div class="kpi-value">R$ @Model.PatrimonioTotalReal.ToString("N2")</div>
+                <div class="kpi-foot mt-2"><i class="bi bi-clock-history me-1"></i>Posição até @DateTime.Now.ToString("dd/MM")</div>
+            </div>
+        </div>
+
+        <div class="col-12 col-md-6 col-xl-3">
+            <div class="kpi-card h-100 p-4" data-bs-toggle="modal" data-bs-target="#modalRendimentosERebalanceamento" title="Ver rendimentos e rebalanceamento">
+                <div class="d-flex justify-content-between align-items-start mb-3">
+                    <span class="kpi-label">Rendimentos do mês</span>
+                    <span class="kpi-icon bg-primary bg-opacity-10 text-primary"><i class="bi bi-cash-coin"></i></span>
+                </div>
+                <div class="kpi-value">R$ @Model.RendaMensalTotalConsolidada.ToString("N2")</div>
+                <div class="kpi-foot mt-2 d-flex justify-content-between">
+                    <span>Renda fixa <strong class="text-dark">R$ @rendaFixaMensal.ToString("N2")</strong></span>
+                    <span>Variável <strong class="text-dark">R$ @Model.TotalRendaMensalEstimada.ToString("N2")</strong></span>
+                </div>
+                <div class="kpi-foot mt-1">Ganhos no mês: <strong class="text-success">R$ @Model.EntradasMesCorrente.ToString("N2")</strong></div>
+            </div>
+        </div>
+
+        <div class="col-12 col-md-6 col-xl-3">
+            <div class="kpi-card h-100 p-4" data-bs-toggle="modal" data-bs-target="#modalDiagnosticoAlocacao" title="Ver divisão da carteira">
+                <div class="d-flex justify-content-between align-items-start mb-3">
+                    <span class="kpi-label">Cobertura dos gastos</span>
+                    <span class="kpi-icon bg-info bg-opacity-10 text-info"><i class="bi bi-lightning-charge-fill"></i></span>
+                </div>
+                <div class="kpi-value">@percentualCobertura.ToString("N0")%</div>
+                <div class="progress mt-2" style="height: 6px;" role="progressbar" aria-valuenow="@((int)larguraCobertura)" aria-valuemin="0" aria-valuemax="100">
+                    <div class="progress-bar @(percentualCobertura >= 100 ? "bg-success" : "bg-info")" style="width: @larguraCobertura.ToString("0", System.Globalization.CultureInfo.InvariantCulture)%"></div>
+                </div>
+                <div class="kpi-foot mt-2 d-flex justify-content-between">
+                    <span>Proventos <strong class="text-dark">R$ @proventoMensalEstimado.ToString("N2")</strong></span>
+                    <span>Saídas <strong class="text-danger">R$ @Model.SaidasMesCorrente.ToString("N2")</strong></span>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-12 col-md-6 col-xl-3">
+            <div class="kpi-card h-100 p-4" data-bs-toggle="modal" data-bs-target="#modalRadarAporte" title="Ver diagnóstico e radar de aporte">
+                <div class="d-flex justify-content-between align-items-start mb-3">
+                    <span class="kpi-label">Resultado renda variável</span>
+                    <span class="kpi-icon @(lucro ? "bg-success bg-opacity-10 text-success" : "bg-danger bg-opacity-10 text-danger")">
+                        <i class="bi @(lucro ? "bi-graph-up-arrow" : "bi-graph-down-arrow")"></i>
+                    </span>
+                </div>
+                <div class="kpi-value @(lucro ? "text-success" : "text-danger")">R$ @Model.TotalLucro.ToString("N2")</div>
+                <div class="kpi-foot mt-2 d-flex justify-content-between">
+                    <span>Rentabilidade <strong class="@(lucro ? "text-success" : "text-danger")">@rentabilidadeRV.ToString("N2")%</strong></span>
+                    <span>Investido <strong class="text-dark">R$ @totalInvestidoRV.ToString("N2")</strong></span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    @* ===== Renda Variável ===== *@
+    <div class="panel shadow-sm mb-4">
+        <div class="panel-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <h5 class="mb-0 fw-bold text-dark d-flex align-items-center gap-2">
+                <i class="bi bi-graph-up-arrow text-primary"></i> Renda Variável
+                <span class="badge text-bg-light border rounded-pill fw-semibold">@itensRV.Count @(itensRV.Count == 1 ? "ativo" : "ativos")</span>
+            </h5>
+            <small class="text-muted">Clique na estrela para favoritar · clique no rendimento de FIIs para editar</small>
         </div>
         <div class="table-responsive">
-            <table class="table table-hover align-middle mb-0">
-                <thead class="table-light text-secondary small text-uppercase">
+            <table class="table tbl table-hover align-middle mb-0">
+                <thead>
                     <tr>
                         <th>Ticker</th>
-                        <th>Qtd</th>
-                        <th>P. Médio</th>
-                        <th>P. Atual</th>
-                        <th class="text-success">Rend./Cota</th>
-                        <th class="text-success">Renda Mensal</th>
-                        <th class="text-success">Renda Anual</th>
-                        <th>Total</th>
-                        <th>Lucro/Prej.</th>
+                        <th class="text-end">Qtd</th>
+                        <th class="text-end">P. Médio</th>
+                        <th class="text-end">P. Atual</th>
+                        <th class="text-end">Rend./Cota</th>
+                        <th class="text-end">Renda Mensal</th>
+                        <th class="text-end">Renda Anual</th>
+                        <th class="text-end">Total</th>
+                        <th class="text-end">Lucro/Prej.</th>
                         <th>Status</th>
                         <th class="text-center">Ações</th>
                     </tr>
                 </thead>
                 <tbody>
-                    @{
-                        string ultimoTipo = "";
-                    }
-                        @foreach (var item in Model.Itens.Where(x => x.TipoAtivo != "RendaFixa").OrderBy(x => x.TipoAtivo == "Acao" ? 0 : x.TipoAtivo == "Fii" ? 1 : 2).ThenByDescending(x => x.Favorito).ThenBy(x => x.Ticker))
+                    @if (!itensRV.Any())
                     {
+                        <tr>
+                            <td colspan="11">
+                                <div class="empty-state"><i class="bi bi-inbox"></i>Nenhum ativo de renda variável cadastrado. Use “Adicionar Ativo” para começar.</div>
+                            </td>
+                        </tr>
+                    }
+                    @{ string ultimoTipo = ""; }
+                    @foreach (var item in itensRV)
+                    {
+                        if (ultimoTipo != item.TipoAtivo)
+                        {
+                            <tr class="grupo-row">
+                                <td colspan="11">
+                                    @(item.TipoAtivo == "Fii" ? "Fundos Imobiliários" : item.TipoAtivo == "Acao" ? "Ações" : "Geral / Outros")
+                                </td>
+                            </tr>
+                            ultimoTipo = item.TipoAtivo;
+                        }
+                        var urlInvestidor = UrlInvestidor10(item);
+                        <tr>
+                            <td class="fw-bold ticker-cell @(item.Favorito ? "text-warning" : "text-primary")"
+                                onclick="alternarFavorito(@item.Id, this)"
+                                title="Clique para favoritar/desfavoritar @Model.ListaTickersAcoes.FirstOrDefault(x => x.Ticker == item.Ticker)?.Nome">
+                                <i class="bi @(item.Favorito ? "bi-star-fill" : "bi-star text-muted opacity-50") me-1" id="icone-star-@item.Id"></i>@item.Ticker
+                            </td>
+                            <td class="text-end fw-semibold" id="quantidade-@item.Id">@item.Quantidade.ToString("N0")</td>
+                            <td class="text-end">R$ @item.PrecoMedio.ToString("N2")</td>
+                            <td class="text-end">R$ @item.PrecoAtual.ToString("N2")</td>
+                            @if (item.TipoAtivo == "Acao")
+                            {
+                                <td id="celula-rendimento-@item.Id" class="text-end text-success small fw-semibold">
+                                    <span id="texto-rendimento-@item.Id">@(item.DividendYield > 0 ? item.DividendYield.ToString("N2") + "%" : "0,00%")</span>
+                                </td>
+                            }
+                            else
+                            {
+                                <td id="celula-rendimento-@item.Id" class="text-end text-success small fw-semibold" style="cursor: pointer;"
+                                    title="Clique para editar"
+                                    onclick="tornarRendimentoEditavel(@item.Id, @(item.UltimoRendimento.ToString(System.Globalization.CultureInfo.InvariantCulture)))">
+                                    <span id="texto-rendimento-@item.Id">@(item.UltimoRendimento > 0 ? item.UltimoRendimento.ToString("C2", pt) : "R$ 0,00")</span>
+                                </td>
+                            }
+                            <td class="text-end fw-semibold text-success" id="provento-estimado-@item.Id">@item.ProventoMensalEstimado.ToString("C2", pt)</td>
+                            <td class="text-end fw-semibold text-success" id="provento-estimado-anual-@item.Id">@(item.ProventoMensalEstimado > 0 ? (item.ProventoMensalEstimado * 12).ToString("C2", pt) : "-")</td>
+                            <td class="text-end fw-bold">R$ @item.ValorAtual.ToString("N2")</td>
+                            <td class="text-end fw-bold @(item.LucroPrejuizo >= 0 ? "text-success" : "text-danger")">
+                                @(item.LucroPrejuizo >= 0 ? "+" : "")R$ @item.LucroPrejuizo.ToString("N2")
+                            </td>
+                            <td><span class="badge rounded-pill bg-@item.CorBadge">@item.Recomendacao</span></td>
+                            <td class="text-center">
+                                <div class="btn-group acoes-ativo" role="group" aria-label="Ações do ativo">
+                                    <button type="button" class="btn btn-outline-success" data-bs-toggle="modal" data-bs-target="#modalCompra-@item.Id" title="Registrar compra">
+                                        <i class="bi bi-plus-lg"></i>
+                                    </button>
+                                    <button type="button" class="btn btn-outline-primary" data-bs-toggle="modal" data-bs-target="#modalVenda-@item.Id" title="Registrar venda">
+                                        <i class="bi bi-dash-lg"></i>
+                                    </button>
+                                    <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#editModal-@item.Id" title="Editar ativo">
+                                        <i class="bi bi-pencil-square"></i>
+                                    </button>
+                                    @if (urlInvestidor != null)
+                                    {
+                                        <a href="@urlInvestidor" target="_blank" rel="noopener noreferrer" class="btn btn-outline-info" title="Ver no Investidor10">
+                                            <i class="bi bi-box-arrow-up-right"></i>
+                                        </a>
+                                    }
+                                    <a asp-action="Delete" asp-route-id="@item.Id" asp-route-visao="@visaoAtual" class="btn btn-outline-danger" title="Excluir ativo">
+                                        <i class="bi bi-trash"></i>
+                                    </a>
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+                @if (itensRV.Any())
+                {
+                    <tfoot>
+                        <tr>
+                            <td colspan="5">Total renda variável</td>
+                            <td class="text-end text-success">R$ @rendaRVMensal.ToString("N2")</td>
+                            <td class="text-end text-success">R$ @((rendaRVMensal * 12).ToString("N2"))</td>
+                            <td class="text-end">R$ @Model.TotalPatrimonio.ToString("N2")</td>
+                            <td class="text-end @(lucro ? "text-success" : "text-danger")">R$ @Model.TotalLucro.ToString("N2")</td>
+                            <td colspan="2"></td>
+                        </tr>
+                    </tfoot>
+                }
+            </table>
+        </div>
+    </div>
+
+    @* Modais por ativo (fora da tabela para manter o HTML válido) *@
+    @foreach (var item in itensRV)
+    {
                         <div class="modal fade" id="modalCompra-@item.Id" tabindex="-1" aria-hidden="true">
                             <div class="modal-dialog modal-dialog-centered">
                                 <div class="modal-content border-0 shadow-lg rounded-4">
@@ -376,164 +494,15 @@
                             </div>
                         </div>
 
-                        if (ultimoTipo != item.TipoAtivo)
-                        {
-                            <tr class="table-secondary">
-                                <td colspan="10" class="fw-bold small text-uppercase">
-                                    @(item.TipoAtivo == "Fii" ? "Fundos Imobiliários" :
-                                     item.TipoAtivo == "Acao" ? "Ações" : "Geral / Outros")
-                                </td>
-                            </tr>
-                                    ultimoTipo = item.TipoAtivo;
-                        }
-                        <tr>
-                            <td class="fw-bold @(item.Favorito ? "text-warning" : "text-primary")"
-                                style="cursor: pointer; transition: color 0.3s;"
-                                onclick="alternarFavorito(@item.Id, this)"
-                                title="Clique para favoritar/desfavoritar @Model.ListaTickersAcoes.FirstOrDefault(x => x.Ticker == item.Ticker)?.Nome">
-                                <i class="bi @(item.Favorito ? "bi-star-fill" : "bi-star text-muted opacity-50") me-1" id="icone-star-@item.Id"></i>
-                                    @item.Ticker
-                                </td>
-                            <td class="fw-bold text-success" id="quantidade-@item.Id">@item.Quantidade.ToString("N0")</td>
-                            <td>R$ @item.PrecoMedio.ToString("N2")</td>
-                            <td>R$ @item.PrecoAtual.ToString("N2")</td>
-                                @if (item.TipoAtivo == "Acao")
-                                {
-                                    <!-- Coluna 1: Exibe o Dividend Yield Anual para Ações -->
-                                    <td id="celula-rendimento-@item.Id" class="text-success small fw-semibold">
-                                        <span id="texto-rendimento-@item.Id">
-                                            @(item.DividendYield > 0 ? item.DividendYield.ToString("N2") + "%" : "0,00%")
-                                        </span>
-                                    </td>
-                                }
-                                else
-                                {
-                                    <td id="celula-rendimento-@item.Id" class="text-success small fw-semibold" style="cursor: pointer;" onclick="tornarRendimentoEditavel(@item.Id, @(item.UltimoRendimento.ToString(System.Globalization.CultureInfo.InvariantCulture)))">
-                                        <span id="texto-rendimento-@item.Id">
-                                            @(item.UltimoRendimento > 0 ? item.UltimoRendimento.ToString("C2", System.Globalization.CultureInfo.GetCultureInfo("pt-BR")) : "R$ 0,00")
-                                        </span>
-                                    </td>
-                                }
-                                <td class="fw-bold text-success" id="provento-estimado-@item.Id">
-                                    @item.ProventoMensalEstimado.ToString("C2", System.Globalization.CultureInfo.GetCultureInfo("pt-BR"))
-                                </td>
-
-                                <!-- Coluna 3: Renda Anual Real Projetada (Mensal * 12) -->
-                                <td class="fw-bold text-success" id="provento-estimado-anual-@item.Id">
-                                    @(item.ProventoMensalEstimado > 0 ? (item.ProventoMensalEstimado * 12).ToString("C2", System.Globalization.CultureInfo.GetCultureInfo("pt-BR")) : "-")
-                                </td>
-
-                            <td class="fw-bold">R$ @item.ValorAtual.ToString("N2")</td>
-                            <td class="@(item.LucroPrejuizo >= 0 ? "text-success" : "text-danger") fw-bold">
-                                R$ @item.LucroPrejuizo.ToString("N2")
-                            </td>
-                            <td>
-                                <span class="badge bg-@item.CorBadge">
-                                    @item.Recomendacao
-                                </span>
-                            </td>
-                            <td class="text-center">
-                                <div class="btn-group shadow-sm rounded-3" role="group" aria-label="Ações do Ativo">
-                                    <button type="button" class="btn btn-sm btn-outline-success d-inline-flex align-items-center gap-1"
-                                            data-bs-toggle="modal" data-bs-target="#modalCompra-@item.Id" title="Registrar Compra">
-                                        <i class="bi bi-graph-up-arrow"></i>
-                                        <span class="d-none d-md-inline">Comprar</span>
-                                    </button>
-
-                                    <button type="button"
-                                            class="btn btn-sm btn-outline-primary d-inline-flex align-items-center gap-1"
-                                            data-bs-toggle="modal"
-                                            data-bs-target="#modalVenda-@item.Id"
-                                            title="Registrar Venda">
-                                        <i class="bi bi-graph-down-arrow"></i>
-                                        <span class="d-none d-md-inline">Vender</span>
-                                    </button>
-                                    <button type="button"
-                                            class="btn btn-sm btn-outline-secondary d-inline-flex align-items-center gap-1 border-end-0"
-                                            data-bs-toggle="modal"
-                                            data-bs-target="#editModal-@item.Id"
-                                            title="Editar Ativo">
-                                        <i class="bi bi-pencil-square"></i>
-                                        <span class="d-none d-md-inline"></span>
-                                    </button>
-                                        @if (item.TipoAtivo == "Acao")
-                                        {
-                                            <a href="https://investidor10.com.br/acoes/@item.Ticker.ToLower()/" target="_blank" class="btn btn-sm btn-outline-info" title="Ver no Investidor10">
-                                                <i class="bi bi-graph-up-arrow"></i>
-                                            </a>
-                                        }else if (item.TipoAtivo == "Fii")
-                                        {
-                                            <a href="https://investidor10.com.br/fiis/@item.Ticker.ToLower()" target="_blank" class="btn btn-sm btn-outline-info" title="Ver no Investidor10">
-                                                <i class="bi bi-graph-up-arrow"></i>
-                                            </a>
-                                        }else if (item.TipoAtivo == "Geral")
-                                        {
-                                           
-                                        string tickerLimpo = item.Ticker.Replace(".SA", "").Replace("-USD", "").Replace("=X", "").ToLower();
-
-                                        string categoria = "acoes";
-
-                                        if (tickerLimpo == "btc" )
-                                        {
-                                            categoria = "criptomoedas";
-                                            tickerLimpo = "bitcoin";
-                                        }
-                                        else if (tickerLimpo == "eth")
-                                        {
-                                            categoria = "criptomoedas";
-                                            tickerLimpo = "ethereum";
-                                        }
-                                        else if (tickerLimpo == "sol")
-                                        {
-                                            categoria = "criptomoedas";
-                                            tickerLimpo = "solana";
-                                        }
-                                        else if (tickerLimpo.EndsWith("34"))
-                                        {
-                                            categoria = "bdrs";
-                                        }
-                                        else if (tickerLimpo.EndsWith("11"))
-                                        {
-                                            categoria = "etfs";
-                                        }
-                                        else if (tickerLimpo == "usdbrl")
-                                        {
-                                            categoria = "cambio/USD-BRL";
-                                            tickerLimpo = "";
-                                        }
-
-                                        string urlFinal = $"https://investidor10.com.br/{categoria}/{tickerLimpo}".TrimEnd('/');
-
-                                    <!-- Botão Geral Dinâmico -->
-                                    <a href="@urlFinal" target="_blank" class="btn btn-sm btn-outline-info" title="Ver no Investidor10">
-                                        <i class="bi bi-graph-up-arrow"></i>
-                                    </a>
-                                        }   
-                                    <a asp-action="Delete"
-                                       asp-route-id="@item.Id"
-                                       asp-route-visao="@ViewBag.VisaoAtual"
-                                       class="btn btn-sm btn-outline-danger d-inline-flex align-items-center gap-1"
-                                       title="Excluir Ativo">
-                                        <i class="bi bi-trash"></i>
-                                    </a>
-                                </div>
-                            </td>
-                        </tr>
-                        @await Html.PartialAsync("Edit", new Acoes_Fiis.Models.Carteira
-                        {
-                                        Id = item.Id,
-                                        Ticker = item.Ticker,
-                                        Quantidade = item.Quantidade,
-                                        PrecoMedio = item.PrecoMedio,
-                                        TipoAtivo = item.TipoAtivo,
-                                        // Setor = item.Setor,
-                                        // DataCompra = item.DataCompra
-                                        })
-                    }  
-                </tbody>
-            </table>
-        </div>
-    </div>
+        @await Html.PartialAsync("Edit", new Acoes_Fiis.Models.Carteira
+        {
+            Id = item.Id,
+            Ticker = item.Ticker,
+            Quantidade = item.Quantidade,
+            PrecoMedio = item.PrecoMedio,
+            TipoAtivo = item.TipoAtivo
+        })
+    }
 
     @await Html.PartialAsync("ModalFinanceiro", Model)
     @await Html.PartialAsync("_ModalDetalhesPatrimonio", Model)
@@ -551,64 +520,88 @@
     @await Html.PartialAsync("_ModalPlanejamento", Model)
     @await Html.PartialAsync("_ModalCarrinho", Model)
 
-    <div class="card shadow-sm border-0">
-        <div class="card-header bg-light d-flex justify-content-between align-items-center">
-            <h5 class="mb-0 fw-bold text-muted"><i class="bi bi-safe me-2"></i>Renda Fixa & Reserva</h5>
-            <button type="button" class="btn btn-sm btn-primary" data-bs-toggle="modal" data-bs-target="#modalNovoRF">
-                <i class="bi bi-plus-lg"></i> Novo Título
+    @* ===== Renda Fixa ===== *@
+    @{
+        decimal totalRF = itensRF.Sum(x => x.PrecoMedio);
+        decimal totalRFLiquidoMensal = itensRF.Sum(x => x.ProventoMensalEstimado);
+    }
+    <div class="panel shadow-sm mb-4">
+        <div class="panel-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <h5 class="mb-0 fw-bold text-dark d-flex align-items-center gap-2">
+                <i class="bi bi-safe text-secondary"></i> Renda Fixa &amp; Reserva
+                <span class="badge text-bg-light border rounded-pill fw-semibold">@itensRF.Count @(itensRF.Count == 1 ? "título" : "títulos")</span>
+            </h5>
+            <button type="button" class="btn btn-sm btn-primary rounded-pill px-3 d-inline-flex align-items-center gap-1" data-bs-toggle="modal" data-bs-target="#modalNovoRF">
+                <i class="bi bi-plus-lg"></i> Novo título
             </button>
         </div>
         <div class="table-responsive">
-            <table class="table align-middle mb-0">
-                <thead class="table-light text-secondary small text-uppercase">
+            <table class="table tbl align-middle mb-0">
+                <thead>
                     <tr>
                         <th>Classe / Título</th>
-                        <th>Montante Investido</th>
-                        <th>Taxa (% a.m)</th>
-                        <th>Rend. Bruto</th>
-                        <th>IR (17,5%)</th>
-                        <th class="text-success text-end">Rend. Líquido</th>
+                        <th>Montante investido</th>
+                        <th class="text-end">Taxa (% a.m)</th>
+                        <th class="text-end">Rend. bruto</th>
+                        <th class="text-end">IR (17,5%)</th>
+                        <th class="text-end">Rend. líquido</th>
                         <th class="text-center">Ações</th>
                     </tr>
                 </thead>
                 <tbody>
-                    @foreach (var rf in Model.Itens.Where(x => x.TipoAtivo == "RendaFixa"))
+                    @if (!itensRF.Any())
+                    {
+                        <tr>
+                            <td colspan="7">
+                                <div class="empty-state"><i class="bi bi-piggy-bank"></i>Nenhum título de renda fixa cadastrado.</div>
+                            </td>
+                        </tr>
+                    }
+                    @foreach (var rf in itensRF)
                     {
                         <tr>
                             <td class="fw-bold">@rf.Ticker</td>
                             <td>
                                 <form asp-action="AtualizarRendaFixa" method="post" class="d-flex gap-2">
                                     <input type="hidden" name="id" value="@rf.Id" />
-                                    <input type="hidden" name="Dono" value="@ViewBag.VisaoAtual" />
+                                    <input type="hidden" name="Dono" value="@visaoAtual" />
                                     <div class="input-group input-group-sm" style="width: 150px;">
                                         <span class="input-group-text">R$</span>
                                         <input type="text" name="novoMontante" class="form-control" data-val="false" value="@rf.PrecoMedio.ToString("N2")" placeholder="@rf.PrecoMedio.ToString("N2")" />
                                     </div>
                                     <div class="input-group input-group-sm" style="width: 100px;">
-
-                                        <input type="text" name="novaTaxa" class="form-control" data-val="false"  value="@rf.TaxaRentabilidade?.ToString("N2")" placeholder="@rf.TaxaRentabilidade?.ToString("N2")" />
-
+                                        <input type="text" name="novaTaxa" class="form-control" data-val="false" value="@rf.TaxaRentabilidade?.ToString("N2")" placeholder="@rf.TaxaRentabilidade?.ToString("N2")" />
                                         <span class="input-group-text">%</span>
-
                                     </div>
-                                    <button type="submit" class="btn btn-sm btn-success"><i class="bi bi-check-lg"></i></button>
+                                    <button type="submit" class="btn btn-sm btn-success" title="Salvar alterações"><i class="bi bi-check-lg"></i></button>
                                 </form>
                             </td>
-                            <td>@rf.TaxaRentabilidade?.ToString("N2")%</td>
-                            <td class="text-muted small">R$ @((rf.PrecoMedio * (rf.TaxaRentabilidade ?? 0) / 100).ToString("N2"))</td>
-                            <td class="text-danger small">- R$ @((rf.PrecoMedio * (rf.TaxaRentabilidade ?? 0) / 100 * 0.175m).ToString("N2"))</td>
-                            <td class="fw-bold text-success text-end">R$ @rf.ProventoMensalEstimado.ToString("N2")</td>
+                            <td class="text-end">@rf.TaxaRentabilidade?.ToString("N2")%</td>
+                            <td class="text-end text-muted small">R$ @((rf.PrecoMedio * (rf.TaxaRentabilidade ?? 0) / 100).ToString("N2"))</td>
+                            <td class="text-end text-danger small">- R$ @((rf.PrecoMedio * (rf.TaxaRentabilidade ?? 0) / 100 * 0.175m).ToString("N2"))</td>
+                            <td class="text-end fw-bold text-success">R$ @rf.ProventoMensalEstimado.ToString("N2")</td>
                             <td class="text-center">
-                                <a asp-action="Delete" asp-route-id="@rf.Id" class="btn btn-sm btn-outline-danger"><i class="bi bi-trash"></i></a>
+                                <a asp-action="Delete" asp-route-id="@rf.Id" asp-route-visao="@visaoAtual" class="btn btn-sm btn-outline-danger" title="Excluir título"><i class="bi bi-trash"></i></a>
                             </td>
                         </tr>
                     }
                 </tbody>
+                @if (itensRF.Any())
+                {
+                    <tfoot>
+                        <tr>
+                            <td>Total renda fixa</td>
+                            <td>R$ @totalRF.ToString("N2")</td>
+                            <td colspan="3"></td>
+                            <td class="text-end text-success">R$ @totalRFLiquidoMensal.ToString("N2")</td>
+                            <td></td>
+                        </tr>
+                    </tfoot>
+                }
             </table>
         </div>
     </div>
 </div>
-
 
     <div class="modal fade" id="modalAdicionarAtivo" tabindex="-1" aria-hidden="true">
         <div class="modal-dialog modal-dialog-centered">
@@ -869,7 +862,12 @@
             input.focus();
             input.select();
 
+            // Enter, Esc e blur disparam em sequência: sem a trava salvava duas vezes e o Esc também salvava
+            let finalizado = false;
+
             const salvarMudanca = () => {
+                if (finalizado) return;
+                finalizado = true;
                 const novoValor = parseFloat(input.value) || 0;
 
                 fetch(`/Carteiras/AtualizarRendimentoInline?id=${id}&novoValor=${novoValor}`, {
@@ -911,6 +909,7 @@
             };
 
             const cancelarEdicao = () => {
+                finalizado = true;
                 input.remove();
                 spanTexto.style.display = '';
             };
@@ -1091,7 +1090,8 @@
                 const resposta = await fetch('/Carteiras/AlternarFavorito', {
                     method: 'POST',
                     headers: {
-                        'Content-Type': 'application/x-www-form-urlencoded'
+                        'Content-Type': 'application/x-www-form-urlencoded',
+                        'RequestVerificationToken': document.querySelector('input[name="__RequestVerificationToken"]').value
                     },
                     body: `id=${id}`
                 });
@@ -1136,7 +1136,7 @@
             let inputQtd = document.getElementById(`inputQtdCompra-${id}`);
             let qtd = parseInt(inputQtd.value);
 
-            if (qtd <= 0) return;
+            if (!(qtd > 0)) return; // também barra campo vazio (NaN)
 
             // Verifica se já existe no carrinho e apenas soma a quantidade
             let itemExistente = carrinho.find(i => i.id === id);
@@ -1201,9 +1201,16 @@
         function realizarComprasEmLote(visaoAtual) {
             if (carrinho.length === 0) return alert("Adicione ativos antes de comprar!");
 
-            fetch(`/Carteiras/ProcessarCarrinho?visao=${visaoAtual}`, {
+            // Trava o botão: um segundo clique durante o envio registraria a compra em dobro
+            const botao = document.querySelector('#modalCarrinho .btn-success');
+            if (botao) botao.disabled = true;
+
+            fetch(`/Carteiras/ProcessarCarrinho?visao=${encodeURIComponent(visaoAtual)}`, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: {
+                    'Content-Type': 'application/json',
+                    'RequestVerificationToken': document.querySelector('input[name="__RequestVerificationToken"]').value
+                },
                 body: JSON.stringify(carrinho)
             })
                 .then(response => {
@@ -1211,8 +1218,13 @@
                         carrinho = [];
                         window.location.reload();
                     } else {
+                        if (botao) botao.disabled = false;
                         alert("Erro ao processar as compras.");
                     }
+                })
+                .catch(() => {
+                    if (botao) botao.disabled = false;
+                    alert("Erro de conexão ao processar as compras.");
                 });
         }
 </script>

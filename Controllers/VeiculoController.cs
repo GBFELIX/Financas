@@ -4,11 +4,16 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
 
 namespace Acoes_Fiis.Controllers
 {
     public class VeiculoController : Controller
     {
+        // Serviços que se repetem todo ano ao serem concluídos
+        private static readonly string[] ServicosAnuais = { "IPVA", "Seguro", "Licenciamento", "Troca de Óleo" };
+
         private readonly Acoes_FiisContext _context;
 
         public VeiculoController(Acoes_FiisContext context)
@@ -16,144 +21,91 @@ namespace Acoes_Fiis.Controllers
             _context = context;
         }
 
-        public IActionResult Index()
+        public async Task<IActionResult> Index()
         {
-            ViewBag.VeiculoAtivo = _context.Veiculos.FirstOrDefault(v => v.Status == StatusVeiculo.Ativo);
-
-            var model = new Veiculo();
-            return View(model);
+            await CarregarVeiculoAtivoAsync();
+            return View(new Veiculo());
         }
 
         [HttpPost]
-        public IActionResult Index(Veiculo model)
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> Index(Veiculo model)
         {
-            ViewBag.VeiculoAtivo = _context.Veiculos.FirstOrDefault(v => v.Status == StatusVeiculo.Ativo);
+            await CarregarVeiculoAtivoAsync();
 
-            if (!ModelState.IsValid)
-            {
-                return View(model);
-            }
+            if (!ModelState.IsValid) return View(model);
 
-            model.Parcelas = new List<ParcelaFinanciamento>();
-            model.TotalJurosPago = 0;
-
-            decimal saldoDevedor = model.ValorFinanciado;
-            decimal taxaDecimal = model.TaxaJurosMensal / 100m;
-
-            if (saldoDevedor <= 0)
+            if (model.ValorFinanciado <= 0)
             {
                 ModelState.AddModelError("", "O valor da entrada não pode ser maior ou igual ao valor do veículo.");
                 return View(model);
             }
 
-            // Direciona para a função de cálculo correspondente
-            if (model.TipoSistema == SistemaAmortizacao.SAC)
-            {
-                CalcularSAC(model, saldoDevedor, taxaDecimal);
-            }
-            else
-            {
-                CalcularPrice(model, saldoDevedor, taxaDecimal);
-            }
-
-            model.ValorTotalPago = model.ValorFinanciado + model.TotalJurosPago;
-
+            CalcularCronograma(model);
             return View(model);
         }
 
-        // ==========================================
-        // MÉTODOS PRIVADOS DE CÁLCULO
-        // ==========================================
-
-        private void CalcularSAC(Veiculo model, decimal saldoDevedor, decimal taxaDecimal)
-        {
-            decimal amortizacaoConstante = saldoDevedor / model.PrazoMeses;
-
-            for (int i = 1; i <= model.PrazoMeses; i++)
-            {
-                decimal jurosDoMes = saldoDevedor * taxaDecimal;
-                decimal prestacaoDoMes = amortizacaoConstante + jurosDoMes;
-
-                saldoDevedor -= amortizacaoConstante;
-                model.TotalJurosPago += jurosDoMes;
-
-                model.Parcelas.Add(new ParcelaFinanciamento
-                {
-                    Mes = i,
-                    Amortizacao = amortizacaoConstante,
-                    Juros = jurosDoMes,
-                    Prestacao = prestacaoDoMes,
-                    SaldoDevedor = Math.Max(0, saldoDevedor)
-                });
-            }
-        }
-
-        private void CalcularPrice(Veiculo model, decimal saldoDevedor, decimal taxaDecimal)
-        {
-            double i = (double)taxaDecimal;
-            double n = model.PrazoMeses;
-            double pv = (double)saldoDevedor;
-
-            double prestacaoFixa = pv * ((i * Math.Pow(1 + i, n)) / (Math.Pow(1 + i, n) - 1));
-            decimal prestacaoConstante = (decimal)prestacaoFixa;
-
-            for (int mes = 1; mes <= model.PrazoMeses; mes++)
-            {
-                decimal jurosDoMes = saldoDevedor * taxaDecimal;
-                decimal amortizacaoDoMes = prestacaoConstante - jurosDoMes;
-
-                saldoDevedor -= amortizacaoDoMes;
-                model.TotalJurosPago += jurosDoMes;
-
-                model.Parcelas.Add(new ParcelaFinanciamento
-                {
-                    Mes = mes,
-                    Amortizacao = amortizacaoDoMes,
-                    Juros = jurosDoMes,
-                    Prestacao = prestacaoConstante,
-                    SaldoDevedor = Math.Max(0, saldoDevedor)
-                });
-            }
-        }
         [HttpPost]
-        public IActionResult ConfirmarCompra(Veiculo model)
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> ConfirmarCompra(Veiculo model)
         {
-            model.Status = StatusVeiculo.Ativo;
-            model.DataCriacao = DateTime.Now;
-            model.DataCompra = DateTime.Now;
+            // Não confia no que veio do formulário além dos campos da simulação
+            if (!ModelState.IsValid || model.ValorFinanciado <= 0)
+            {
+                TempData["Error"] = "Não foi possível adicionar o veículo: revise os dados da simulação.";
+                return RedirectToAction(nameof(Index));
+            }
 
-            _context.Veiculos.Add(model);
-            _context.SaveChanges();
+            var novo = new Veiculo
+            {
+                Modelo = model.Modelo.Trim(),
+                ValorVeiculo = model.ValorVeiculo,
+                ValorEntrada = model.ValorEntrada,
+                TaxaJurosMensal = model.TaxaJurosMensal,
+                PrazoMeses = model.PrazoMeses,
+                TipoSistema = model.TipoSistema,
+                Status = StatusVeiculo.Ativo,
+                DataCriacao = DateTime.Now,
+                DataCompra = DateTime.Now
+            };
 
-            TempData["Sucesso"] = $"Parabéns! O {model.Modelo} foi adicionado à sua garagem com sucesso.";
+            _context.Veiculos.Add(novo);
+            await _context.SaveChangesAsync();
 
-            return RedirectToAction(nameof(Dashboard), new { id = model.Id });
+            TempData["Success"] = $"Parabéns! O {novo.Modelo} foi adicionado à sua garagem com sucesso.";
+            return RedirectToAction(nameof(Dashboard), new { id = novo.Id });
         }
 
         // GET: /Veiculo/Dashboard/5
-        public IActionResult Dashboard(int id)
+        public async Task<IActionResult> Dashboard(int id)
         {
-            // O .Include é fundamental para carregar a lista de manutenções atreladas a este veículo
-            var veiculo = _context.Veiculos
+            var veiculo = await _context.Veiculos
                 .Include(v => v.Manutencoes)
-                .FirstOrDefault(v => v.Id == id);
+                .FirstOrDefaultAsync(v => v.Id == id);
 
             if (veiculo == null) return NotFound();
 
-            // Recalcula a matemática da aba de finanças
-            veiculo.Parcelas = new List<ParcelaFinanciamento>();
-            veiculo.TotalJurosPago = 0;
-            decimal saldoDevedor = veiculo.ValorFinanciado;
-            decimal taxaDecimal = veiculo.TaxaJurosMensal / 100m;
+            CalcularCronograma(veiculo);
 
-            if (veiculo.TipoSistema == SistemaAmortizacao.SAC)
-                CalcularSAC(veiculo, saldoDevedor, taxaDecimal);
-            else
-                CalcularPrice(veiculo, saldoDevedor, taxaDecimal);
+            // Quanto do financiamento já foi pago, contando 1 parcela por mês desde a compra
+            int pagas = 0;
+            if (veiculo.DataCompra.HasValue)
+            {
+                var hoje = DateTime.Today;
+                var compra = veiculo.DataCompra.Value;
+                pagas = (hoje.Year - compra.Year) * 12 + hoje.Month - compra.Month;
+                if (hoje.Day < compra.Day) pagas--;
+                pagas = Math.Clamp(pagas, 0, veiculo.Parcelas.Count);
+            }
 
-            veiculo.ValorTotalPago = veiculo.ValorFinanciado + veiculo.TotalJurosPago;
+            ViewBag.ParcelasPagas = pagas;
+            ViewBag.SaldoAtual = pagas == 0
+                ? veiculo.ValorFinanciado
+                : veiculo.Parcelas[pagas - 1].SaldoDevedor;
+            ViewBag.TotalPagoAteAgora = veiculo.Parcelas.Take(pagas).Sum(p => p.Prestacao) + veiculo.ValorEntrada;
+            ViewBag.ProximaParcela = pagas < veiculo.Parcelas.Count ? veiculo.Parcelas[pagas] : null;
 
-            // Ordena as manutenções (Pendentes primeiro, depois por data)
+            // Pendentes primeiro (atrasadas no topo), depois as concluídas
             veiculo.Manutencoes = veiculo.Manutencoes
                 .OrderBy(m => m.Realizada)
                 .ThenBy(m => m.DataAgendada)
@@ -167,81 +119,181 @@ namespace Acoes_Fiis.Controllers
         // ==========================================
 
         [HttpPost]
-        public IActionResult AgendarManutencao(Manutencao model)
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> AgendarManutencao(Manutencao model)
         {
-            if (!string.IsNullOrEmpty(model.Servico))
+            if (string.IsNullOrWhiteSpace(model.Servico) || !await _context.Veiculos.AnyAsync(v => v.Id == model.VeiculoId))
             {
-                _context.Manutencoes.Add(model);
-                _context.SaveChanges();
-                TempData["Sucesso"] = "Serviço agendado com sucesso!";
+                TempData["Error"] = "Informe o serviço a ser agendado.";
+                return RedirectToAction(nameof(Dashboard), new { id = model.VeiculoId });
             }
+
+            model.Id = 0;
+            model.Servico = model.Servico.Trim();
+            model.Realizada = false;
+
+            _context.Manutencoes.Add(model);
+            await _context.SaveChangesAsync();
+
+            TempData["Success"] = "Serviço agendado com sucesso!";
             return RedirectToAction(nameof(Dashboard), new { id = model.VeiculoId });
         }
 
         [HttpPost]
-        public IActionResult ConcluirManutencao(int id, int veiculoId)
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> ConcluirManutencao(int id)
         {
-            var manutencao = _context.Manutencoes.Find(id);
-            if (manutencao != null)
+            var manutencao = await _context.Manutencoes.FindAsync(id);
+            if (manutencao == null) return NotFound();
+
+            int veiculoId = manutencao.VeiculoId;
+
+            // Evita duplicar o agendamento anual se o botão for clicado duas vezes
+            if (manutencao.Realizada) return RedirectToAction(nameof(Dashboard), new { id = veiculoId });
+
+            manutencao.Realizada = true;
+
+            bool deveRepetir = ServicosAnuais.Any(s => manutencao.Servico.Contains(s, StringComparison.OrdinalIgnoreCase));
+            if (deveRepetir)
             {
-                // 1. Marca a atual como concluída
-                manutencao.Realizada = true;
-
-                // 2. REPETIDOR: Verifica se é um serviço que normalmente é anual
-                string[] servicosAnuais = { "IPVA", "Seguro", "Licenciamento", "Troca de Óleo" };
-                bool deveRepetir = servicosAnuais.Any(s => manutencao.Servico.Contains(s, StringComparison.OrdinalIgnoreCase));
-
-                if (deveRepetir)
+                _context.Manutencoes.Add(new Manutencao
                 {
-                    var novaManutencao = new Manutencao
-                    {
-                        VeiculoId = veiculoId,
-                        Servico = $"{manutencao.Servico}",
-                        DataAgendada = manutencao.DataAgendada.AddYears(1), // Joga pra frente 1 ano
-                        KmReferencia = manutencao.KmReferencia.HasValue ? manutencao.KmReferencia + 10000 : null, // Soma 10 mil km (se houver)
-                        Realizada = false
-                    };
-                    _context.Manutencoes.Add(novaManutencao);
-                    TempData["Sucesso"] = "Manutenção concluída! Já deixamos o próximo agendado para o ano que vem.";
-                }
-                else
-                {
-                    TempData["Sucesso"] = "Manutenção marcada como concluída!";
-                }
-
-                _context.SaveChanges();
+                    VeiculoId = veiculoId,
+                    Servico = manutencao.Servico,
+                    DataAgendada = manutencao.DataAgendada.AddYears(1),
+                    KmReferencia = manutencao.KmReferencia + 10000, // null continua null
+                    CustoEstimado = manutencao.CustoEstimado,
+                    Realizada = false
+                });
+                TempData["Success"] = "Manutenção concluída! Já deixamos o próximo agendado para o ano que vem.";
             }
+            else
+            {
+                TempData["Success"] = "Manutenção marcada como concluída!";
+            }
+
+            await _context.SaveChangesAsync();
             return RedirectToAction(nameof(Dashboard), new { id = veiculoId });
         }
 
         [HttpPost]
-        public IActionResult ExcluirManutencao(int id, int veiculoId)
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> ExcluirManutencao(int id)
         {
-            var manutencao = _context.Manutencoes.Find(id);
-            if (manutencao != null)
-            {
-                _context.Manutencoes.Remove(manutencao);
-                _context.SaveChanges();
-                TempData["Sucesso"] = "Agendamento excluído.";
-            }
+            var manutencao = await _context.Manutencoes.FindAsync(id);
+            if (manutencao == null) return NotFound();
+
+            int veiculoId = manutencao.VeiculoId;
+            _context.Manutencoes.Remove(manutencao);
+            await _context.SaveChangesAsync();
+
+            TempData["Success"] = "Agendamento excluído.";
             return RedirectToAction(nameof(Dashboard), new { id = veiculoId });
         }
-        public async Task<IActionResult> Excluir(int? id, string visao)
-        {
-            if (string.IsNullOrEmpty(visao)) visao = "Gabriel";
-            ViewBag.VisaoAtual = visao;
 
-            var carro = _context.Veiculos.Find(id);
-            if (carro != null)
+        // Excluir mudava dados via GET (qualquer link/prefetch apagava o carro) e ainda retornava a view sem modelo.
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> Excluir(int id)
+        {
+            var carro = await _context.Veiculos.Include(v => v.Manutencoes).FirstOrDefaultAsync(v => v.Id == id);
+            if (carro == null) return NotFound();
+
+            _context.Manutencoes.RemoveRange(carro.Manutencoes);
+            _context.Veiculos.Remove(carro);
+            await _context.SaveChangesAsync();
+
+            TempData["Success"] = "Veículo excluído.";
+            return RedirectToAction(nameof(Index));
+        }
+
+        // ==========================================
+        // MÉTODOS PRIVADOS
+        // ==========================================
+
+        private async Task CarregarVeiculoAtivoAsync()
+        {
+            ViewBag.VeiculoAtivo = await _context.Veiculos
+                .AsNoTracking()
+                .FirstOrDefaultAsync(v => v.Status == StatusVeiculo.Ativo);
+        }
+
+        // Monta a tabela de amortização e os totais (valores arredondados em centavos)
+        private static void CalcularCronograma(Veiculo model)
+        {
+            model.Parcelas = new List<ParcelaFinanciamento>();
+            model.TotalJurosPago = 0;
+
+            decimal saldo = model.ValorFinanciado;
+            decimal taxa = model.TaxaJurosMensal / 100m;
+
+            if (saldo > 0 && model.PrazoMeses > 0)
             {
-                _context.Veiculos.Remove(carro);
-                _context.SaveChanges();
-                TempData["Sucesso"] = "Veiculo excluído.";
+                if (model.TipoSistema == SistemaAmortizacao.SAC) CalcularSAC(model, saldo, taxa);
+                else CalcularPrice(model, saldo, taxa);
             }
 
-            if (id == null) return NotFound();
+            model.ValorTotalPago = model.ValorFinanciado + model.TotalJurosPago;
+        }
 
-            return View("Index");
+        private static void CalcularSAC(Veiculo model, decimal saldo, decimal taxa)
+        {
+            decimal amortizacao = Math.Round(saldo / model.PrazoMeses, 2);
+
+            for (int mes = 1; mes <= model.PrazoMeses; mes++)
+            {
+                decimal juros = Math.Round(saldo * taxa, 2);
+                // Última parcela quita o resíduo de arredondamento
+                decimal amortDoMes = mes == model.PrazoMeses ? saldo : amortizacao;
+
+                saldo -= amortDoMes;
+                model.TotalJurosPago += juros;
+
+                model.Parcelas.Add(new ParcelaFinanciamento
+                {
+                    Mes = mes,
+                    Amortizacao = amortDoMes,
+                    Juros = juros,
+                    Prestacao = amortDoMes + juros,
+                    SaldoDevedor = Math.Max(0, saldo)
+                });
+            }
+        }
+
+        private static void CalcularPrice(Veiculo model, decimal saldo, decimal taxa)
+        {
+            int n = model.PrazoMeses;
+
+            decimal prestacao;
+            if (taxa == 0)
+            {
+                prestacao = Math.Round(saldo / n, 2);
+            }
+            else
+            {
+                double i = (double)taxa;
+                double fator = Math.Pow(1 + i, n);
+                prestacao = Math.Round((decimal)((double)saldo * (i * fator) / (fator - 1)), 2);
+            }
+
+            for (int mes = 1; mes <= n; mes++)
+            {
+                decimal juros = Math.Round(saldo * taxa, 2);
+                // Última parcela quita exatamente o saldo restante
+                decimal amortDoMes = mes == n ? saldo : prestacao - juros;
+
+                saldo -= amortDoMes;
+                model.TotalJurosPago += juros;
+
+                model.Parcelas.Add(new ParcelaFinanciamento
+                {
+                    Mes = mes,
+                    Amortizacao = amortDoMes,
+                    Juros = juros,
+                    Prestacao = amortDoMes + juros,
+                    SaldoDevedor = Math.Max(0, saldo)
+                });
+            }
         }
     }
 }

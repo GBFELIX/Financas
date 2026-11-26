@@ -89,17 +89,19 @@
                     @* ABA 4: METAS E MÚLTIPLOS *@
                     <div class="tab-pane fade" id="conteudo-metas" role="tabpanel" aria-labelledby="tab-metas">
                         @{
-                            decimal custoMensal = 3000.00m;
+                            // Custo de vida real (média dos últimos 6 meses + parcela do apartamento), não mais um valor fixo
+                            decimal parcelaEstimadaMeta = Model.ProjecaoFinanciamento?.FirstOrDefault()?.ValorParcela ?? 0m;
+                            decimal custoMensal = Model.CustoMensalMedio + parcelaEstimadaMeta;
+                            bool temCusto = custoMensal > 0;
                             decimal patrimonioAtual = Model.PatrimonioTotalReal;
+                            var ptMeta = new System.Globalization.CultureInfo("pt-BR");
+                            var hojeMeta = DateTime.Today;
 
                             decimal alvoReserva = custoMensal * 6;
-                            decimal pctReserva = Math.Min(100, (patrimonioAtual / alvoReserva) * 100);
-
-                            decimal alvoImovel = 180000.00m;
-                            decimal pctImovel = Math.Min(100, (patrimonioAtual / alvoImovel) * 100);
+                            decimal pctReserva = temCusto ? Math.Min(100, (patrimonioAtual / alvoReserva) * 100) : 0m;
 
                             decimal alvoLiberdade = custoMensal * 300;
-                            decimal pctLiberdade = Math.Min(100, (patrimonioAtual / alvoLiberdade) * 100);
+                            decimal pctLiberdade = temCusto ? Math.Min(100, (patrimonioAtual / alvoLiberdade) * 100) : 0m;
                         }
 
                         <div class="d-flex justify-content-between align-items-center mb-4">
@@ -125,7 +127,7 @@
                                             🛡️ Reserva de Emergência
                                             <small class="d-block text-muted fw-normal">Curto Prazo • Múltiplo de 6 meses de custo</small>
                                         </td>
-                                        <td class="border-0 text-center fw-semibold text-secondary">R$ @alvoReserva.ToString("N0")</td>
+                                        <td class="border-0 text-center fw-semibold text-secondary">@(temCusto ? "R$ " + alvoReserva.ToString("N0") : "—")</td>
                                         <td class="border-0">
                                             <div class="progress rounded-pill shadow-none mb-1" style="height: 8px;">
                                                 <div class="progress-bar bg-success" role="progressbar" style="width: @pctReserva.ToString("0")%"></div>
@@ -139,31 +141,66 @@
                                         </td>
                                     </tr>
 
-                                    <tr>
-                                        <td class="fw-bold border-0">
-                                            🏢 Fundo Aquisição Imóvel
-                                            <small class="d-block text-muted fw-normal">Médio Prazo • Alvo de Consolidação Real (2029)</small>
-                                        </td>
-                                        <td class="border-0 text-center fw-semibold text-secondary">R$ @alvoImovel.ToString("N0")</td>
-                                        <td class="border-0">
-                                            <div class="progress rounded-pill shadow-none mb-1" style="height: 8px;">
-                                                <div class="progress-bar bg-primary" role="progressbar" style="width: @pctImovel.ToString("0")%"></div>
-                                            </div>
-                                            <small class="text-muted fw-semibold">@pctImovel.ToString("N1")% concluído</small>
-                                        </td>
-                                        <td class="border-0 text-end">
-                                            <span class="badge @(pctImovel >= 100 ? "bg-success" : "bg-primary") rounded-pill px-3">
-                                                @(pctImovel >= 100 ? "Concluído" : "Em Andamento")
-                                            </span>
-                                        </td>
-                                    </tr>
+                                    @* Metas próprias: valor alvo, quanto já foi guardado e prazo *@
+                                    @foreach (var meta in Model.MetasFinanceiras)
+                                    {
+                                        var aporteMensal = meta.AporteMensal(hojeMeta);
+                                        var mesesRest = meta.MesesRestantes(hojeMeta);
+                                        bool prazoVencido = meta.DataAlvo.HasValue && !mesesRest.HasValue && !meta.Concluida;
+                                        bool cabeNaSobra = aporteMensal.HasValue && aporteMensal.Value <= Model.SobraMediaMensal;
+                                        string statusTxt = meta.Concluida ? "Concluída" : prazoVencido ? "Prazo vencido" : !aporteMensal.HasValue ? "Sem prazo" : cabeNaSobra ? "No ritmo" : "Apertado";
+                                        string statusCor = meta.Concluida ? "bg-success" : prazoVencido ? "bg-danger" : !aporteMensal.HasValue ? "bg-secondary" : cabeNaSobra ? "bg-primary" : "bg-warning text-dark";
+                                        string dicaSobra = Model.SobraMediaMensal <= 0 ? "" : cabeNaSobra ? "(cabe na sua sobra média)" : "(sua sobra média é " + Model.SobraMediaMensal.ToString("C0", ptMeta) + ")";
+                                        <tr>
+                                            <td class="fw-bold border-0">
+                                                🎯 @meta.Nome
+                                                <small class="d-block text-muted fw-normal">
+                                                    @(meta.Dono == "Ela" ? "Suely" : meta.Dono)
+                                                    @(meta.DataAlvo.HasValue ? "• até " + meta.DataAlvo.Value.ToString("MM/yyyy") : "• sem prazo")
+                                                </small>
+                                            </td>
+                                            <td class="border-0 text-center fw-semibold text-secondary">R$ @meta.ValorAlvo.ToString("N0")</td>
+                                            <td class="border-0">
+                                                <div class="progress rounded-pill shadow-none mb-1" style="height: 8px;">
+                                                    <div class="progress-bar bg-primary" role="progressbar" style="width: @meta.Percentual.ToString("0", System.Globalization.CultureInfo.InvariantCulture)%"></div>
+                                                </div>
+                                                <small class="text-muted fw-semibold">R$ @meta.ValorGuardado.ToString("N0") guardados (@meta.Percentual.ToString("N1")%)</small>
+                                                @if (aporteMensal.HasValue && !meta.Concluida)
+                                                {
+                                                    <small class="d-block @(cabeNaSobra ? "text-success" : "text-warning") fw-semibold">
+                                                        Guardar @aporteMensal.Value.ToString("C0", ptMeta)/mês
+                                                        @dicaSobra
+                                                    </small>
+                                                }
+                                            </td>
+                                            <td class="border-0 text-end" style="min-width: 190px;">
+                                                <span class="badge @statusCor rounded-pill px-3 mb-2">@statusTxt</span>
+                                                <form asp-controller="Carteiras" asp-action="AportarMetaFinanceira" asp-route-visao="@ViewBag.VisaoAtual" method="post" class="input-group input-group-sm mb-1">
+                                                    <input type="hidden" name="id" value="@meta.Id" />
+                                                    <input type="text" name="valor" inputmode="decimal" class="form-control text-end" placeholder="+ aporte" />
+                                                    <button type="submit" class="btn btn-outline-success" title="Somar ao valor guardado"><i class="bi bi-plus-lg"></i></button>
+                                                </form>
+                                                <div class="d-flex justify-content-end gap-2">
+                                                    <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none"
+                                                            data-meta-id="@meta.Id" data-meta-nome="@meta.Nome"
+                                                            data-meta-alvo="@meta.ValorAlvo.ToString("F2", ptMeta)" data-meta-guardado="@meta.ValorGuardado.ToString("F2", ptMeta)"
+                                                            data-meta-data="@(meta.DataAlvo?.ToString("yyyy-MM-dd"))" data-meta-dono="@meta.Dono"
+                                                            onclick="editarMetaFinanceira(this)">editar</button>
+                                                    <form asp-controller="Carteiras" asp-action="ExcluirMetaFinanceira" asp-route-visao="@ViewBag.VisaoAtual" method="post" onsubmit="return confirm('Excluir esta meta?');">
+                                                        <input type="hidden" name="id" value="@meta.Id" />
+                                                        <button type="submit" class="btn btn-link btn-sm p-0 text-danger text-decoration-none">excluir</button>
+                                                    </form>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    }
 
                                     <tr>
                                         <td class="fw-bold border-0">
                                             🚀 Independência Financeira
                                             <small class="d-block text-muted fw-normal">Longo Prazo • Regra dos 4% (Múltiplo de 300 meses)</small>
                                         </td>
-                                        <td class="border-0 text-center fw-semibold text-secondary">R$ @alvoLiberdade.ToString("N0")</td>
+                                        <td class="border-0 text-center fw-semibold text-secondary">@(temCusto ? "R$ " + alvoLiberdade.ToString("N0") : "—")</td>
                                         <td class="border-0">
                                             <div class="progress rounded-pill shadow-none mb-1" style="height: 8px;">
                                                 <div class="progress-bar bg-info" role="progressbar" style="width: @pctLiberdade.ToString("0")%"></div>
@@ -177,6 +214,45 @@
                                 </tbody>
                             </table>
                         </div>
+
+                        @* Nova meta / edição *@
+                        <form id="formMetaFinanceira" asp-controller="Carteiras" asp-action="SalvarMetaFinanceira" asp-route-visao="@ViewBag.VisaoAtual" method="post" class="border rounded-4 p-3 bg-light mt-3">
+                            <input type="hidden" name="id" id="metaId" />
+                            <div class="d-flex justify-content-between align-items-center mb-2">
+                                <h6 class="fw-bold mb-0" id="tituloFormMeta"><i class="bi bi-plus-circle me-1"></i>Nova meta</h6>
+                                <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none d-none" id="cancelarEdicaoMeta" onclick="limparFormMeta()">cancelar edição</button>
+                            </div>
+                            <div class="row g-2 align-items-end">
+                                <div class="col-12 col-md-4">
+                                    <label class="form-label small text-muted mb-0">Nome</label>
+                                    <input type="text" name="nome" id="metaNome" maxlength="80" class="form-control form-control-sm" placeholder="Ex: Viagem, Reforma, Entrada do carro" required />
+                                </div>
+                                <div class="col-6 col-md-2">
+                                    <label class="form-label small text-muted mb-0">Valor alvo (R$)</label>
+                                    <input type="text" name="valorAlvo" id="metaAlvo" inputmode="decimal" class="form-control form-control-sm text-end" placeholder="0,00" required />
+                                </div>
+                                <div class="col-6 col-md-2">
+                                    <label class="form-label small text-muted mb-0">Já guardado (R$)</label>
+                                    <input type="text" name="valorGuardado" id="metaGuardado" inputmode="decimal" class="form-control form-control-sm text-end" placeholder="0,00" />
+                                </div>
+                                <div class="col-6 col-md-2">
+                                    <label class="form-label small text-muted mb-0">Prazo</label>
+                                    <input type="date" name="dataAlvo" id="metaData" class="form-control form-control-sm" />
+                                </div>
+                                <div class="col-6 col-md-2">
+                                    <label class="form-label small text-muted mb-0">De quem</label>
+                                    <select name="dono" id="metaDono" class="form-select form-select-sm">
+                                        <option value="Casal" selected="@(ViewBag.VisaoAtual == "Casal")">Nosso</option>
+                                        <option value="Gabriel" selected="@(ViewBag.VisaoAtual == "Gabriel")">Gabriel</option>
+                                        <option value="Ela" selected="@(ViewBag.VisaoAtual == "Ela")">Suely</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <div class="d-flex justify-content-between align-items-center mt-3">
+                                <small class="text-muted">O aporte mensal sugerido é o que falta dividido pelos meses até o prazo.</small>
+                                <button type="submit" class="btn btn-sm btn-success rounded-pill px-4 fw-bold">Salvar meta</button>
+                            </div>
+                        </form>
                     </div>
 
                 </div>
@@ -207,6 +283,42 @@
         font-size: 0.78rem;
     }
 </style>
+
+<script>
+    // --- Metas financeiras: preencher/limpar o formulário de edição ---
+    function editarMetaFinanceira(btn) {
+        document.getElementById('metaId').value = btn.dataset.metaId;
+        document.getElementById('metaNome').value = btn.dataset.metaNome;
+        document.getElementById('metaAlvo').value = btn.dataset.metaAlvo;
+        document.getElementById('metaGuardado').value = btn.dataset.metaGuardado;
+        document.getElementById('metaData').value = btn.dataset.metaData || '';
+        document.getElementById('metaDono').value = btn.dataset.metaDono;
+        document.getElementById('tituloFormMeta').innerHTML = '<i class="bi bi-pencil me-1"></i>Editando meta';
+        document.getElementById('cancelarEdicaoMeta').classList.remove('d-none');
+        document.getElementById('formMetaFinanceira').scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+
+    function limparFormMeta() {
+        document.getElementById('formMetaFinanceira').reset();
+        document.getElementById('metaId').value = '';
+        document.getElementById('tituloFormMeta').innerHTML = '<i class="bi bi-plus-circle me-1"></i>Nova meta';
+        document.getElementById('cancelarEdicaoMeta').classList.add('d-none');
+    }
+</script>
+
+@if (TempData["AbrirMetas"] != null)
+{
+    <script>
+        // Depois de salvar/aportar/excluir uma meta, volta com o painel aberto na aba de metas
+        document.addEventListener('DOMContentLoaded', function () {
+            var modalEl = document.getElementById('modalRendimentosERebalanceamento');
+            if (!modalEl || typeof bootstrap === 'undefined') return;
+            bootstrap.Modal.getOrCreateInstance(modalEl).show();
+            var aba = document.getElementById('tab-metas');
+            if (aba) bootstrap.Tab.getOrCreateInstance(aba).show();
+        });
+    </script>
+}
 
 <script>
     // --- VARIÁVEIS GLOBAIS PARA O FILTRO DO GRÁFICO 1 ---
@@ -301,7 +413,13 @@
         input.focus();
         input.select();
 
+        // Enter, Esc e blur disparam em sequência (remover o input dispara blur): sem esta trava o valor era salvo
+        // duas vezes e o Esc também salvava em vez de cancelar.
+        let finalizado = false;
+
         const salvarMudanca = () => {
+            if (finalizado) return;
+            finalizado = true;
             const novoValor = parseFloat(input.value) || 0;
 
             fetch(`/Carteiras/AtualizarRendimentoInline?id=${id}&novoValor=${novoValor}`, {
@@ -343,6 +461,7 @@
         };
 
         const cancelarEdicao = () => {
+            finalizado = true;
             input.remove();
             spanTexto.style.display = '';
         };
@@ -385,7 +504,7 @@
                 fullDadosEvolucao = [fullDadosEvolucao[0], fullDadosEvolucao[0]];
             } else if (fullLabelsEvolucao.length === 0) {
                 fullLabelsEvolucao = ['Início', new Date().toLocaleDateString('pt-BR', { month: '2-digit', year: 'numeric' })];
-                fullDadosEvolucao = [@Model.PatrimonioTotalReal, @Model.PatrimonioTotalReal];
+                fullDadosEvolucao = [@Model.PatrimonioTotalReal.ToString("F2", System.Globalization.CultureInfo.InvariantCulture), @Model.PatrimonioTotalReal.ToString("F2", System.Globalization.CultureInfo.InvariantCulture)];
             }
         }
 
@@ -441,7 +560,7 @@
 
                 if (labelsProjecao.length === 0) {
                     labelsProjecao = ['Sem Dados'];
-                    dadosProjecao = [@Model.PatrimonioTotalReal];
+                    dadosProjecao = [@Model.PatrimonioTotalReal.ToString("F2", System.Globalization.CultureInfo.InvariantCulture)];
                 }
 
                 const ctxProjecao = canvasProjecao.getContext('2d');
@@ -500,12 +619,12 @@
                 const todasLabels = [...labelsPassado, ...labelsFuturo];
 
                 const dsFixaPassado = [...fixaPassado];
-                const dsFixaFuturo = Array(fixaPassado.length - 1).fill(null);
+                const dsFixaFuturo = Array(Math.max(0, fixaPassado.length - 1)).fill(null);
                 if(fixaPassado.length > 0) dsFixaFuturo.push(fixaPassado[fixaPassado.length - 1]);
                 dsFixaFuturo.push(...fixaFuturo);
 
                 const dsVariavelPassado = [...variavelPassado];
-                const dsVariavelFuturo = Array(variavelPassado.length - 1).fill(null);
+                const dsVariavelFuturo = Array(Math.max(0, variavelPassado.length - 1)).fill(null);
                 if(variavelPassado.length > 0) dsVariavelFuturo.push(variavelPassado[variavelPassado.length - 1]);
                 dsVariavelFuturo.push(...variavelFuturo);
 
@@ -596,13 +715,5 @@
         });
     });
 
-    function abrirConfiguracaoMetasRapido() {
-        const modalDetalhes = bootstrap.Modal.getInstance(document.getElementById('modalRendimentosERebalanceamento'));
-        if(modalDetalhes) modalDetalhes.hide();
-
-        setTimeout(() => {
-            const modalConfigMetas = new bootstrap.Modal(document.getElementById('modalMetas'));
-            modalConfigMetas.show();
-        }, 400);
-    }
+    // abrirConfiguracaoMetasRapido() fica em _ModalDiagnosticoAlocacao (a duplicata aqui era sobrescrita por ela)
 </script>

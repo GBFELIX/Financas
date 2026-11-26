@@ -6,9 +6,12 @@
     var anoAtual = hoje.Year;
 
     // Cálculos iniciais para o carregamento do primeiro "Page Load" (Ano Corrente)
-    decimal acumuladoBrutoAnual = Model.HistoricoFolhas?.Sum(x => x.SalarioBruto) ?? 0;
-    decimal acumuladoDescontosAnual = Model.HistoricoFolhas?.Sum(x => x.Descontos) ?? 0;
-    decimal limiteObrigatoriedadeIr = 35584.00m;
+    // O Model traz as folhas de todos os anos; o modal abre no exercício corrente, então só ele entra nos totais e na tabela
+    // (antes somava todos os anos e o termômetro do IR mostrava "obrigatória" por engano até trocar o ano)
+    var folhasDoAno = Model.HistoricoFolhas?.Where(x => x.Ano == anoAtual).ToList() ?? new List<FolhaPagamento>();
+    decimal acumuladoBrutoAnual = folhasDoAno.Sum(x => x.SalarioBruto);
+    decimal acumuladoDescontosAnual = folhasDoAno.Sum(x => x.Descontos);
+    decimal limiteObrigatoriedadeIr = Model.Parametro?.LimiteIsencaoIr > 0 ? Model.Parametro.LimiteIsencaoIr : 35584.00m;
     bool precisaDeclararPorRenda = acumuladoBrutoAnual > limiteObrigatoriedadeIr;
 }
 
@@ -110,7 +113,7 @@
                                 </div>
                                 <p class="small text-dark mb-2">
                                     Seu faturamento bruto tributável registrado é de <strong id="textoAcumuladoBruto">@acumuladoBrutoAnual.ToString("C2")</strong>.
-                                    O teto limite para isenção anual da Receita Federal é de <strong>R$35.584,00</strong>.
+                                    O teto limite para isenção anual da Receita Federal é de <strong>@limiteObrigatoriedadeIr.ToString("C2", new System.Globalization.CultureInfo("pt-BR"))</strong>.
                                 </p>
                                 <div class="bg-white bg-opacity-50 rounded-3 p-2" style="font-size: 0.75rem;">
                                     <i class="bi bi-info-circle-fill text-secondary me-1"></i>
@@ -155,9 +158,9 @@
                                 </tr>
                             </thead>
                             <tbody id="corpoTabelaFolha">
-                                @if (Model.HistoricoFolhas != null && Model.HistoricoFolhas.Any())
+                                @if (folhasDoAno.Any())
                                 {
-                                    @foreach (var folha in Model.HistoricoFolhas.OrderByDescending(f => f.Ano).ThenByDescending(f => f.Mes))
+                                    @foreach (var folha in folhasDoAno.OrderByDescending(f => f.Mes))
                                     {
                                         string nomeMes = System.Globalization.CultureInfo.CurrentCulture.DateTimeFormat.GetMonthName(folha.Mes).ToUpper();
                                         decimal salarioLiquido = folha.SalarioBruto - folha.Descontos;
@@ -253,7 +256,7 @@
                         });
 
                         let totalLiquido = totalBruto - totalDescontos;
-                        let limiteIr = 35584.00;
+                        let limiteIr = @limiteObrigatoriedadeIr.ToString("F2", System.Globalization.CultureInfo.InvariantCulture);
                         let precisaDeclarar = totalBruto > limiteIr;
 
                         // Atualiza os indicadores de texto formatados em BRL
@@ -339,6 +342,7 @@
                 try {
                     const resposta = await fetch('/Carteiras/ExtrairDadosHolerite', {
                         method: 'POST',
+                        headers: { 'RequestVerificationToken': document.querySelector('input[name="__RequestVerificationToken"]').value },
                         body: formData
                     });
 

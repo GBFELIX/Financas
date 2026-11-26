@@ -24,6 +24,13 @@
                             Última alteração: @(Model.Parametro?.DataAtualizacao.ToString("dd/MM/yyyy HH:mm") ?? "Nunca")
                         </div>
                     </div>
+                    <div class="mb-0">
+                        <label class="form-label fw-bold small text-muted text-uppercase mb-2">Limite de isenção do IR (R$ / ano)</label>
+                        <input type="text" name="limiteIr" inputmode="decimal"
+                               class="form-control border-secondary-subtle fw-bold text-center"
+                               value="@((Model.Parametro?.LimiteIsencaoIr ?? 35584m).ToString("F2", new System.Globalization.CultureInfo("pt-BR")))" />
+                        <div class="form-text text-center" style="font-size: 0.72rem;">Renda bruta anual que obriga a declarar. Atualize quando a Receita mudar.</div>
+                    </div>
                 </div>
 
                 <div class="modal-footer bg-light border-top-0 rounded-bottom-4 p-2 justify-content-center gap-2">

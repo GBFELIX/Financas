@@ -12,7 +12,7 @@
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
 
-            <form asp-action="Edit" asp-route-visao="@ViewBag.VisaoAtual" method="post">
+            <form asp-action="Edit" asp-route-visao="@ViewBag.VisaoAtual" method="post" enctype="multipart/form-data">
                 <div class="modal-body">
                     <div asp-validation-summary="ModelOnly" class="text-danger"></div>
                     <input type="hidden" asp-for="Id" />
@@ -77,9 +77,41 @@
                         <select asp-for="Pagamento" class="form-select">
                             <option value="Pix">Pix / Dinheiro</option>
                             <option value="Cartão Crédito">Cartão de Crédito</option>
-                            <option value="Cartão Débito">Cartão de Dezbito</option>
+                            @foreach (var cartao in (ViewBag.Cartoes as List<string>) ?? new List<string>())
+                            {
+                                <option value="Cartão Crédito - @cartao">💳 @cartao</option>
+                            }
+                            <option value="Cartão Débito">Cartão de Débito</option>
+                            <option value="Pagamento">Pagamento</option>
+                            @if (!string.IsNullOrEmpty(Model.Pagamento)
+                                && !new[] { "Pix", "Cartão Crédito", "Cartão Débito", "Pagamento" }.Contains(Model.Pagamento)
+                                && !(((ViewBag.Cartoes as List<string>) ?? new List<string>()).Any(c => Model.Pagamento == "Cartão Crédito - " + c)))
+                            {
+                                <option value="@Model.Pagamento">@Model.Pagamento</option>
+                            }
                         </select>
                         <span asp-validation-for="Pagamento" class="text-danger"></span>
+                    </div>
+
+                    <div class="mb-3">
+                        <label asp-for="Nota" class="form-label">Nota</label>
+                        <input asp-for="Nota" maxlength="500" class="form-control" placeholder="Opcional" />
+                    </div>
+
+                    <div class="mb-0">
+                        <label class="form-label">Comprovante</label>
+                        @if (!string.IsNullOrEmpty(Model.Anexo))
+                        {
+                            <div class="d-flex align-items-center gap-3 mb-2 small">
+                                <a asp-action="Anexo" asp-route-id="@Model.Id" target="_blank" class="text-decoration-none"><i class="bi bi-paperclip"></i> Ver anexo atual</a>
+                                <div class="form-check mb-0">
+                                    <input class="form-check-input" type="checkbox" name="removerAnexo" value="true" id="removerAnexo-@Model.Id" />
+                                    <label class="form-check-label" for="removerAnexo-@Model.Id">Remover</label>
+                                </div>
+                            </div>
+                        }
+                        <input type="file" name="comprovante" class="form-control" accept=".pdf,.jpg,.jpeg,.png,.webp" />
+                        <div class="form-text">PDF, JPG, PNG ou WEBP até 5 MB. Enviar outro arquivo substitui o atual.</div>
                     </div>
                 </div>
 

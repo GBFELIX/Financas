@@ -10,14 +10,22 @@ using System.Threading.Tasks;
 public class BackupBackgroundService : BackgroundService
 {
     private readonly IServiceScopeFactory _scopeFactory;
+    private readonly ConfiguracaoBanco _banco;
 
-    public BackupBackgroundService(IServiceScopeFactory scopeFactory)
+    public BackupBackgroundService(IServiceScopeFactory scopeFactory, ConfiguracaoBanco banco)
     {
         _scopeFactory = scopeFactory;
+        _banco = banco;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        if (!_banco.BackupLocalHabilitado)
+        {
+            Console.WriteLine($"Backup para o Drive desativado (banco em modo {_banco.Modo}).");
+            return;
+        }
+
         // O serviço roda continuamente enquanto o aplicativo estiver aberto
         while (!stoppingToken.IsCancellationRequested)
         {

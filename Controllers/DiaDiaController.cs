@@ -13,6 +13,15 @@ namespace Acoes_Fiis.Controllers
 {
     public class DiaDiaController : Controller
     {
+        private const string FoneUm = "5521991944621";
+        private const string FoneDois = "5521971681788";
+
+        // Ordem em que as seções aparecem na lista e no texto enviado (mais ou menos a ordem do mercado)
+        private static readonly string[] OrdemCategorias =
+        {
+            "Hortifrúti", "Açougue", "Laticínios", "Padaria", "Mercearia", "Congelados", "Bebidas", "Limpeza", "Higiene", "Outros"
+        };
+
         private readonly Acoes_FiisContext _context;
 
         public DiaDiaController(Acoes_FiisContext context)
@@ -25,55 +34,71 @@ namespace Acoes_Fiis.Controllers
         {
             ViewBag.VisaoAtual = visao;
 
-            ViewBag.WhatsPreenchido = true;
-            ViewBag.FoneUm = "5521991944621";
-            ViewBag.FoneDois = "5521971681788";
-
             var itens = await _context.ItensCompras
                 .Where(x => x.Dono == visao)
                 .OrderBy(x => x.Comprado)
                 .ThenBy(x => x.Categoria)
+                .ThenBy(x => x.Nome)
                 .ToListAsync();
 
-            // Gerar links rápidos de envio para o WhatsApp
-            ViewBag.LinkWhatsUm = GerarLinkWhatsapp(itens, ViewBag.FoneUm);
-            ViewBag.LinkWhatsDois = GerarLinkWhatsapp(itens, ViewBag.FoneDois);
-
-            // Histórico global de nomes de itens para alimentar o autocomplete da Index
-            ViewBag.HistoricoItens = await _context.ItensCompras
-                .Select(x => x.Nome)
-                .Distinct()
-                .OrderBy(x => x)
+            // Catálogo global (nome -> categoria mais recente) para autocomplete e categoria automática
+            var historico = await _context.ItensCompras
+                .Select(x => new { x.Nome, x.Categoria })
                 .ToListAsync();
+
+            ViewBag.Catalogo = historico
+                .Where(x => !string.IsNullOrWhiteSpace(x.Nome))
+                .GroupBy(x => x.Nome.Trim(), StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.Last().Categoria ?? "Outros", StringComparer.OrdinalIgnoreCase);
 
             return View(itens);
         }
+
         [HttpPost]
+        [ValidateAntiForgeryToken]
         public async Task<IActionResult> AtualizarQuantidade(int id, int quantidade)
         {
-            if (quantidade < 1) return BadRequest();
+            if (quantidade < 1 || quantidade > 999) return BadRequest();
 
             var item = await _context.ItensCompras.FindAsync(id);
             if (item == null) return NotFound();
 
             item.Quantidade = quantidade;
-            _context.ItensCompras.Update(item);
             await _context.SaveChangesAsync();
 
             return Ok();
         }
+
+        // Se o item já existe na lista do dono: reaproveita (volta de "comprado" ou soma a quantidade) em vez de duplicar.
         [HttpPost]
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> AdicionarItem(string nome, int quantidade, string categoria, string visao)
         {
-            if (string.IsNullOrEmpty(nome)) return BadRequest();
+            if (string.IsNullOrWhiteSpace(nome)) return BadRequest();
+
+            nome = nome.Trim();
+            if (nome.Length > 100) return BadRequest();
+
+            string dono = string.IsNullOrEmpty(visao) ? "Casal" : visao;
+            int qtd = Math.Clamp(quantidade, 1, 999);
+
+            var existente = await _context.ItensCompras
+                .FirstOrDefaultAsync(x => x.Dono == dono && x.Nome.ToLower() == nome.ToLower());
+
+            if (existente != null)
+            {
+                existente.Quantidade = existente.Comprado ? qtd : Math.Min(999, existente.Quantidade + qtd);
+                existente.Comprado = false;
+                await _context.SaveChangesAsync();
+                return Json(ParaJson(existente));
+            }
 
             var novoItem = new ItemCompra
             {
-                Nome = nome.Trim(),
-                Quantidade = quantidade > 0 ? quantidade : 1, // FIX: Corrigido de quantity para quantidade
+                Nome = nome,
+                Quantidade = qtd,
                 Categoria = string.IsNullOrEmpty(categoria) ? "Outros" : categoria,
-                Dono = string.IsNullOrEmpty(visao) ? "Casal" : visao,
+                Dono = dono,
                 Comprado = false,
                 DataCriacao = DateTime.Now
             };
@@ -81,15 +106,8 @@ namespace Acoes_Fiis.Controllers
             _context.ItensCompras.Add(novoItem);
             await _context.SaveChangesAsync();
 
-            return Json(new
-            {
-                id = novoItem.Id,
-                nome = novoItem.Nome,
-                quantidade = novoItem.Quantidade,
-                categoria = novoItem.Categoria
-            });
+            return Json(ParaJson(novoItem));
         }
-
 
         [HttpGet]
         public async Task<IActionResult> ObterLinksWhatsapp(string visao = "Casal")
@@ -98,26 +116,22 @@ namespace Acoes_Fiis.Controllers
                 .Where(x => x.Dono == visao)
                 .ToListAsync();
 
-            // FIX: Alinhado com os números de cima da Index
-            string foneUm = "5521991944621";
-            string foneDois = "5521971681788";
-
             return Json(new
             {
-                linkUm = GerarLinkWhatsapp(itens, foneUm),
-                linkDois = GerarLinkWhatsapp(itens, foneDois)
+                linkUm = GerarLinkWhatsapp(itens, FoneUm),
+                linkDois = GerarLinkWhatsapp(itens, FoneDois)
             });
         }
 
         // POST: DiaDia/AlternarComprado
         [HttpPost]
+        [ValidateAntiForgeryToken]
         public async Task<IActionResult> AlternarComprado(int id)
         {
             var item = await _context.ItensCompras.FindAsync(id);
             if (item == null) return NotFound();
 
             item.Comprado = !item.Comprado;
-            _context.ItensCompras.Update(item);
             await _context.SaveChangesAsync();
 
             return Ok();
@@ -125,6 +139,7 @@ namespace Acoes_Fiis.Controllers
 
         // POST: DiaDia/DeletarItem
         [HttpPost]
+        [ValidateAntiForgeryToken]
         public async Task<IActionResult> DeletarItem(int id)
         {
             var item = await _context.ItensCompras.FindAsync(id);
@@ -135,29 +150,57 @@ namespace Acoes_Fiis.Controllers
 
             return Ok();
         }
+
+        // POST: DiaDia/RemoverComprados — apaga de vez os itens já comprados da visão
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> RemoverComprados(string visao = "Casal")
+        {
+            var comprados = await _context.ItensCompras
+                .Where(x => x.Dono == visao && x.Comprado)
+                .ToListAsync();
+
+            _context.ItensCompras.RemoveRange(comprados);
+            await _context.SaveChangesAsync();
+
+            return Ok(new { removidos = comprados.Count });
+        }
+
+        private static object ParaJson(ItemCompra i) => new
+        {
+            id = i.Id,
+            nome = i.Nome,
+            quantidade = i.Quantidade,
+            categoria = i.Categoria,
+            comprado = i.Comprado
+        };
+
+        // Só os itens que ainda faltam comprar, agrupados por seção
         private string GerarLinkWhatsapp(List<ItemCompra> itens, string telefone)
         {
-            if (!itens.Any(x => !x.Comprado)) return "";
+            var pendentes = itens.Where(x => !x.Comprado).ToList();
+            if (!pendentes.Any()) return "";
 
             var sb = new StringBuilder();
             sb.AppendLine("🛒 *LISTA DE COMPRAS* 🛒");
             sb.AppendLine($"📅 _Atualizada em: {DateTime.Now:dd/MM/yyyy HH:mm}_");
             sb.AppendLine();
 
-            var itensPendentes = itens.Where(x => x.Comprado).GroupBy(x => x.Categoria);
+            var grupos = pendentes
+                .GroupBy(x => string.IsNullOrWhiteSpace(x.Categoria) ? "Outros" : x.Categoria)
+                .OrderBy(g => { var i = Array.IndexOf(OrdemCategorias, g.Key); return i < 0 ? int.MaxValue : i; });
 
-            foreach (var grupo in itensPendentes)
+            foreach (var grupo in grupos)
             {
                 sb.AppendLine($"🔹 *{grupo.Key.ToUpper()}*");
-                foreach (var item in grupo)
+                foreach (var item in grupo.OrderBy(x => x.Nome))
                 {
                     sb.AppendLine($"▪️ {item.Quantidade}x {item.Nome}");
                 }
                 sb.AppendLine();
             }
 
-            string textoCodificado = HttpUtility.UrlEncode(sb.ToString());
-            return $"https://api.whatsapp.com/send?phone={telefone}&text={textoCodificado}";
+            return $"https://api.whatsapp.com/send?phone={telefone}&text={HttpUtility.UrlEncode(sb.ToString())}";
         }
     }
 }

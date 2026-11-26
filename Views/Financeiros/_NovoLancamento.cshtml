@@ -10,7 +10,7 @@
                 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
             </div>
 
-            <form asp-action="Create" method="post" asp-route-visao="@ViewBag.VisaoAtual">
+            <form asp-action="Create" method="post" asp-route-visao="@ViewBag.VisaoAtual" enctype="multipart/form-data">
                 <div class="modal-body p-4">
 
                     <div class="mb-3">
@@ -84,20 +84,42 @@
                         </div>
                     </div>
 
-                    <div class="mb-0">
+                    <div class="mb-3">
                         <label class="form-label fw-bold">Método de Pagamento</label>
                         <select name="Pagamento" class="form-select rounded-3">
                             <option value="Pix">Pix / Dinheiro</option>
                             <option value="Cartão Crédito">Cartão de Crédito</option>
+                            @foreach (var cartao in (ViewBag.Cartoes as List<string>) ?? new List<string>())
+                            {
+                                <option value="Cartão Crédito - @cartao">💳 @cartao</option>
+                            }
                             <option value="Cartão Débito">Cartão de Débito</option>
                             <option value="Pagamento">Pagamento</option>
                         </select>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label fw-bold">Nota <span class="text-muted fw-normal small">(opcional)</span></label>
+                        <input type="text" name="Nota" maxlength="500" class="form-control rounded-3" placeholder="Ex: garantia de 1 ano, dividido com a Suely" />
+                    </div>
+
+                    <div class="mb-0">
+                        <label class="form-label fw-bold">Comprovante <span class="text-muted fw-normal small">(opcional · PDF, JPG, PNG ou WEBP até 5 MB)</span></label>
+                        <input type="file" name="comprovante" class="form-control rounded-3" accept=".pdf,.jpg,.jpeg,.png,.webp" />
                     </div>
 
                 </div>
                 <div class="modal-footer border-0 p-4 pt-0">
                     <button type="button" class="btn btn-light rounded-pill px-4" data-bs-dismiss="modal">Cancelar</button>
                     <button type="submit" class="btn btn-primary rounded-pill px-4 fw-bold">Salvar Lançamento</button>
+                </div>
+            </form>
+
+            <form asp-action="AdicionarCartao" method="post" asp-route-visao="@ViewBag.VisaoAtual" class="px-4 pb-4">
+                <label class="form-label small fw-bold text-muted text-uppercase">Novo cartão de crédito</label>
+                <div class="input-group">
+                    <input type="text" name="nomeCartao" maxlength="50" class="form-control rounded-start-3" placeholder="Ex: Nubank, Inter, Itaú" required />
+                    <button type="submit" class="btn btn-outline-primary">Adicionar</button>
                 </div>
             </form>
 

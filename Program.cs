@@ -10,8 +10,22 @@ using static System.Runtime.InteropServices.JavaScript.JSType;
 //AppContext.SetSwitch("Npgsql.EnableLegacyTimestampBehavior", true);
 var builder = WebApplication.CreateBuilder(args);
 
+// banco.json = central de comando do banco (Banco:Modo = Local | Azure).
+// Ordem importa: segredos e variáveis de ambiente vêm depois para poderem sobrescrever o arquivo.
+builder.Configuration.AddJsonFile("banco.json", optional: false, reloadOnChange: false);
+builder.Configuration.AddUserSecrets(typeof(ConfiguracaoBanco).Assembly, optional: true);
+builder.Configuration.AddEnvironmentVariables();
+
+var banco = ConfiguracaoBanco.Carregar(builder.Configuration);
+builder.Services.AddSingleton(banco);
+Console.WriteLine($"Banco de dados em uso: {banco.Modo}");
+
 builder.Services.AddDbContext<Acoes_FiisContext>(options =>
-    options.UseSqlServer(builder.Configuration.GetConnectionString("Acoes_FiisContext") ?? throw new InvalidOperationException("connection string 'Acoes_FiisContext' not found.")));
+    options.UseSqlServer(banco.ConnectionString, sql =>
+    {
+        // Azure SQL serverless "dorme" e acorda com falhas transitórias na primeira conexão.
+        if (banco.EhAzure) sql.EnableRetryOnFailure(maxRetryCount: 5, maxRetryDelay: TimeSpan.FromSeconds(30), errorNumbersToAdd: null);
+    }));
 
 //builder.Services.AddDbContext<Acoes_FiisContext>(options =>
 //    options.UseSqlite("Data Source=Planejamento.db"));
@@ -20,6 +34,7 @@ builder.Services.AddDbContext<Acoes_FiisContext>(options =>
 //    options.UseNpgsql(builder.Configuration.GetConnectionString("Acoes_FiisContext")));
 
 builder.Services.AddScoped<FinanciamentoService>();
+builder.Services.AddScoped<PainelService>();
 builder.Services.AddHostedService<AtivosBackgroundService>();
 builder.Services.AddHostedService<BackupBackgroundService>();
 //builder.Services.AddHostedService<YahooService>();
@@ -48,7 +63,7 @@ using (var scope = app.Services.CreateScope())
     }
     catch (Exception ex)
     {
-        Console.WriteLine("Erro ao criar/atualizar banco SQLite: " + ex.Message);
+        Console.WriteLine($"Erro ao criar/atualizar o banco ({banco.Modo}): " + ex.Message);
     }
 }
 
@@ -78,7 +93,7 @@ app.MapControllers();
 
 app.MapControllerRoute(
     name: "default",
-    pattern: "{controller=Carteiras}/{action=Index}/{id?}");
+    pattern: "{controller=Home}/{action=Index}/{id?}");
 app.MapControllerRoute(
     name: "controle",
     pattern: "{controller=Financeiros}/{action=Index}/{id?}");

@@ -24,6 +24,19 @@ namespace Acoes_Fiis.Models
 
         public string Dono { get; set; } = "Gabriel";
         public DateTime? DataRegistro { get; set; } = DateTime.Now;
+
+        /// <summary>Liga as parcelas de uma mesma compra parcelada.</summary>
+        public Guid? GrupoParcelas { get; set; }
+
+        /// <summary>Conta fixa quitada por este lançamento (vínculo por id, não por nome).</summary>
+        public int? ContaFixaId { get; set; }
+
+        [System.ComponentModel.DataAnnotations.StringLength(500)]
+        public string? Nota { get; set; }
+
+        /// <summary>Nome do arquivo do comprovante dentro de App_Data/anexos.</summary>
+        [System.ComponentModel.DataAnnotations.StringLength(200)]
+        public string? Anexo { get; set; }
     }
 
     public class FluxoCaixaViewModel
@@ -57,6 +70,7 @@ namespace Acoes_Fiis.Models
         public bool ParcelaPaga { get; set; }
 
         public List<ContaFixa> ContasFixas { get; set; } = new List<ContaFixa>();
+        public List<EntradaRecorrente> EntradasRecorrentes { get; set; } = new List<EntradaRecorrente>();
 
         public decimal MediaSobraHistorica { get; set; }
 
@@ -69,6 +83,17 @@ namespace Acoes_Fiis.Models
         public decimal PatrimonioTotalReal { get; set; }
 
         public decimal TotalRendaVariavel { get; set; }
+
+        /// <summary>Saldo real em conta hoje: entradas menos saídas com data até hoje.</summary>
+        public decimal SaldoEmConta { get; set; }
+
+        public List<OrcamentoItem> Orcamentos { get; set; } = new List<OrcamentoItem>();
+        public List<OrcamentoCategoria> Tetos { get; set; } = new List<OrcamentoCategoria>();
+        public List<ResumoCartao> Cartoes { get; set; } = new List<ResumoCartao>();
+        public List<VencimentoItem> Vencimentos { get; set; } = new List<VencimentoItem>();
+        public List<ParcelamentoAtivo> Parcelamentos { get; set; } = new List<ParcelamentoAtivo>();
+        public List<ComprometidoMes> ComprometidoMeses { get; set; } = new List<ComprometidoMes>();
+        public List<VariacaoCategoria> Variacoes { get; set; } = new List<VariacaoCategoria>();
         public int Ano { get; set; }
         public int Mes { get; set; }
         public decimal Entradas { get; set; }

@@ -14,6 +14,8 @@ namespace Acoes_Fiis.Models
 
         public string Dono { get; set; } = "Gabriel";
 
+        public int? DiaVencimento { get; set; }
+
         [NotMapped]
         public bool PagoNoMesAtual { get; set; }
 

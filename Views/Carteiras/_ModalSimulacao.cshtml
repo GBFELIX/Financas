@@ -20,7 +20,7 @@
                     </li>
                     <li class="nav-item" role="presentation">
                         <button class="nav-link fw-bold text-secondary py-3" id="meta-tab" data-bs-toggle="tab" data-bs-target="#meta" type="button" role="tab">
-                            <i class="bi bi-graph-up-arrow me-1"></i> Projeção de Crescimento (10 anos)
+                            <i class="bi bi-graph-up-arrow me-1"></i> Projeção de Crescimento (20 anos)
                         </button>
                     </li>
                 </ul>
@@ -423,10 +423,11 @@
         }
 
         document.getElementById("btnAdicionarAtivo").addEventListener("click", function() {
-            const ticker = inputTicker.value.toUpperCase() || "NOVO ATIVO";
-            const qtd = inputQtd.value || 1;
-            const preco = inputPreco.value || 0;
-            const div = inputDiv.value || 0;
+            // Escapa o texto digitado (vai para innerHTML) e não aceita valores negativos
+            const ticker = (inputTicker.value.toUpperCase() || "NOVO ATIVO").replace(/[&<>"']/g, "");
+            const qtd = Math.max(1, parseFloat(inputQtd.value) || 1);
+            const preco = Math.max(0, parseFloat(inputPreco.value) || 0);
+            const div = Math.max(0, parseFloat(inputDiv.value) || 0);
 
             const tr = document.createElement("tr");
             tr.innerHTML = `

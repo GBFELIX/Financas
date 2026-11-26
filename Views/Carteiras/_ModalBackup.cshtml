@@ -63,7 +63,10 @@
     function executarBackupImediato() {
         if(!confirm("Deseja gerar e salvar um backup do banco de dados na pasta indicada agora mesmo?")) return;
 
-        fetch('/Carteiras/ForcarBackupAgora', { method: 'POST' })
+        fetch('/Carteiras/ForcarBackupAgora', {
+            method: 'POST',
+            headers: { 'RequestVerificationToken': document.querySelector('input[name="__RequestVerificationToken"]').value }
+        })
         .then(response => {
             if(response.ok) {
                 alert("Backup gerado e salvo com sucesso na pasta do Google Drive!");

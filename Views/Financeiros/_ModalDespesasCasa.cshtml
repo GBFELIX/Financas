@@ -34,6 +34,7 @@
                             <tr class="@(Model.ParcelaPaga ? "opacity-50" : "")">
                                 <td style="width: 40px;"><i class="bi @(Model.ParcelaPaga ? "bi-check-circle-fill text-success" : "bi-circle text-muted")"></i></td>
                                 <td><span class="fw-bold">Financiamento Apartamento</span></td>
+                                <td></td>
                                 <td class="text-end">
                                     <div class="d-flex flex-column">
                                         <span class="fw-bold">@Model.ValorParcelaAtual.ToString("C2")</span>
@@ -47,9 +48,15 @@
                                     </div>
                                 </td>
                                 <td class="text-center">
-                                    @if (!Model.ParcelaPaga)
+                                    @if (Model.ValorParcelaAtual <= 0)
+                                    {
+                                        <span class="badge bg-secondary-subtle text-secondary rounded-pill px-3">SEM PARCELA</span>
+                                    }
+                                    else if (!Model.ParcelaPaga)
                                     {
                                         <form asp-action="PagarContaCasa" asp-route-visao="@ViewBag.VisaoAtual" method="post" class="m-0">
+                                            <input type="hidden" name="mes" value="@Model.MesAtual" />
+                                            <input type="hidden" name="ano" value="@Model.AnoAtual" />
                                             <input type="hidden" name="descricao" value="Financiamento" />
                                             <input type="hidden" name="valor" value="@Model.ValorParcelaAtual" />
                                             <input type="hidden" name="categoria" value="Moradia" />
@@ -73,6 +80,12 @@
                                                class="form-control form-control-sm border-0 bg-transparent fw-bold p-0 shadow-none"
                                                readonly onclick="ativarEdicao(this)" onblur="desativarEdicao(this)">
                                     </td>
+                                    <td class="text-center" style="width: 70px;">
+                                        <input type="number" form="form-@conta.Id" name="diaVencimento" value="@conta.DiaVencimento" min="1" max="31" placeholder="dia"
+                                               title="Dia do vencimento"
+                                               class="form-control form-control-sm border-0 bg-transparent text-center text-muted p-0 shadow-none"
+                                               style="width: 52px;" readonly onclick="ativarEdicao(this)" onblur="desativarEdicao(this)">
+                                    </td>
                                     <td class="text-end">
                                         <input type="text" form="form-@conta.Id" name="Valor" value="@conta.Valor.ToString("F2")"
                                                class="form-control form-control-sm border-0 bg-transparent fw-bold text-end p-0 shadow-none"
@@ -82,8 +95,9 @@
                                         @* Formulário Único por Linha *@
                                         <form asp-action="EditarContaFixa" asp-route-visao="@ViewBag.VisaoAtual" method="post" id="form-@conta.Id" class="m-0">
                                             <input type="hidden" name="Id" value="@conta.Id" />
+                                            <input type="hidden" name="mes" value="@Model.MesAtual" />
+                                            <input type="hidden" name="ano" value="@Model.AnoAtual" />
                                             <input type="hidden" name="Categoria" value="@conta.Categoria" />
-                                            <input type="hidden" name="Dono" value="@conta.Dono" />
 
                                             <div class="d-flex gap-2 justify-content-center">
                                                 @if (!conta.PagoNoMesAtual)
@@ -105,15 +119,28 @@
             </div>
 
             @* Footer: Adicionar Nova Conta *@
-            <div class="modal-footer border-0 p-4 bg-light rounded-bottom-4">
-                <form asp-action="AdicionarContaFixa" asp-route-visao="@ViewBag.VisaoAtual" method="post" class="row g-2 w-100">
-                    <div class="col-6">
+            <div class="modal-footer border-0 p-4 bg-light rounded-bottom-4 flex-column align-items-stretch gap-3">
+                <form asp-action="LancarContasPendentes" asp-route-visao="@ViewBag.VisaoAtual" method="post" class="d-flex align-items-center justify-content-between gap-2 m-0">
+                    <input type="hidden" name="mes" value="@Model.MesAtual" />
+                    <input type="hidden" name="ano" value="@Model.AnoAtual" />
+                    <small class="text-muted">Lança de uma vez as contas fixas ainda não pagas de @Model.MesAtual.ToString("D2")/@Model.AnoAtual (no dia do vencimento).</small>
+                    <button type="submit" class="btn btn-sm btn-outline-info rounded-pill px-3 fw-bold text-nowrap" onclick="return confirm('Lançar todas as contas fixas pendentes deste mês?')">
+                        <i class="bi bi-lightning-charge-fill me-1"></i>Lançar pendentes
+                    </button>
+                </form>
+                <form asp-action="AdicionarContaFixa" asp-route-visao="@ViewBag.VisaoAtual" method="post" class="row g-2 w-100 m-0">
+                    <input type="hidden" name="mes" value="@Model.MesAtual" />
+                    <input type="hidden" name="ano" value="@Model.AnoAtual" />
+                    <div class="col-5">
                         <input type="text" name="descricao" class="form-control form-control-sm rounded-3" placeholder="Descrição" required>
                     </div>
                     <div class="col-3">
                         <input type="text" name="valor" class="form-control form-control-sm rounded-3" placeholder="R$" required>
                     </div>
-                    <div class="col-3">
+                    <div class="col-2">
+                        <input type="number" name="diaVencimento" min="1" max="31" class="form-control form-control-sm rounded-3" placeholder="Dia" title="Dia do vencimento">
+                    </div>
+                    <div class="col-2">
                         <button type="submit" class="btn btn-dark btn-sm w-100 rounded-3 fw-bold">Cadastrar</button>
                     </div>
                 </form>
@@ -138,6 +165,14 @@
             input.readOnly = true;
             input.classList.add('border-0', 'bg-transparent');
             input.classList.remove('border', 'bg-white', 'px-2');
+
+            // Só devolve o botão PAGAR quando nenhum campo da linha está mais em edição
+            const row = input.closest('tr');
+            const editando = row && Array.from(row.querySelectorAll('input[name="Descricao"], input[name="Valor"], input[name="diaVencimento"]')).some(i => !i.readOnly);
+            if (row && !editando) {
+                row.querySelector('.btn-save')?.classList.add('d-none');
+                row.querySelector('.btn-pagar')?.classList.remove('d-none');
+            }
         }, 200);
     }
 </script>
