@@ -1,0 +1,74 @@
+/* Tema escuro fixo. Complementa data-bs-theme="dark" (Bootstrap 5.3) e neutraliza cores claras
+   escritas à mão nas views. O prefixo [data-bs-theme=dark] garante precedência sobre os <style> das páginas. */
+[data-bs-theme=dark] {
+    --app-bg: #0f172a;
+    --app-surface: #1e293b;
+    --app-surface-2: #172033;
+    --app-border: #334155;
+    --app-text: #e2e8f0;
+    --app-muted: #94a3b8;
+    --bs-body-bg: var(--app-bg);
+    --bs-body-color: var(--app-text);
+    --bs-secondary-color: var(--app-muted);
+    --bs-border-color: var(--app-border);
+    --bs-border-color-translucent: rgba(148, 163, 184, .22);
+    color-scheme: dark;
+}
+
+[data-bs-theme=dark] body { background-color: var(--app-bg); color: var(--app-text); }
+
+/* Utilitárias claras usadas nas views */
+[data-bs-theme=dark] .bg-white { background-color: var(--app-surface) !important; }
+[data-bs-theme=dark] .bg-light { background-color: var(--app-surface-2) !important; }
+[data-bs-theme=dark] .text-dark { color: var(--app-text) !important; }
+[data-bs-theme=dark] .text-muted { color: var(--app-muted) !important; }
+[data-bs-theme=dark] .btn-light { --bs-btn-bg: var(--app-surface-2); --bs-btn-color: var(--app-text); --bs-btn-border-color: var(--app-border); --bs-btn-hover-bg: #26344d; --bs-btn-hover-color: #fff; --bs-btn-hover-border-color: var(--app-border); }
+[data-bs-theme=dark] .table, [data-bs-theme=dark] .card, [data-bs-theme=dark] .bg-white { border-color: var(--app-border) !important; }
+[data-bs-theme=dark] .table-light, [data-bs-theme=dark] .table-light > * > * { --bs-table-bg: var(--app-surface-2); --bs-table-color: var(--app-text); }
+[data-bs-theme=dark] .form-control, [data-bs-theme=dark] .form-select { background-color: var(--app-surface-2); border-color: var(--app-border); color: var(--app-text); }
+[data-bs-theme=dark] .modal-content, [data-bs-theme=dark] .dropdown-menu { background-color: var(--app-surface); color: var(--app-text); }
+[data-bs-theme=dark] .dropdown-item { color: var(--app-text); }
+[data-bs-theme=dark] .dropdown-item:hover, [data-bs-theme=dark] .cart-page .dropdown-item:hover { background-color: #26344d; }
+
+/* Layout */
+[data-bs-theme=dark] .navbar { background-color: var(--app-surface) !important; box-shadow: 0 1px 3px rgba(0, 0, 0, .4); border-color: var(--app-border) !important; }
+[data-bs-theme=dark] .nav-link { color: #cbd5e1 !important; }
+[data-bs-theme=dark] .nav-link:hover { background-color: #26344d; color: #6ea8fe !important; }
+[data-bs-theme=dark] .navbar-brand { color: #6ea8fe !important; }
+[data-bs-theme=dark] .navbar-toggler-icon { filter: invert(1); }
+[data-bs-theme=dark] footer { background: var(--app-surface); border-top-color: var(--app-border) !important; }
+
+/* Cards, painéis e tabelas das telas Carteiras e Financeiros */
+[data-bs-theme=dark] .fin-page .kpi-card,
+[data-bs-theme=dark] .cart-page .kpi-card {
+    background: linear-gradient(145deg, var(--app-surface) 55%, color-mix(in srgb, var(--accent, #0d6efd) 14%, var(--app-surface)));
+}
+[data-bs-theme=dark] .fin-page .kpi-card:hover { box-shadow: 0 .8rem 1.6rem rgba(0, 0, 0, .45); }
+[data-bs-theme=dark] .fin-page .kpi-value,
+[data-bs-theme=dark] .cart-page .kpi-value { color: #f1f5f9; }
+[data-bs-theme=dark] .fin-page .kpi-label, [data-bs-theme=dark] .cart-page .kpi-label,
+[data-bs-theme=dark] .fin-page .kpi-foot, [data-bs-theme=dark] .cart-page .kpi-foot { color: var(--app-muted); }
+[data-bs-theme=dark] .fin-page .panel, [data-bs-theme=dark] .cart-page .panel,
+[data-bs-theme=dark] .cart-page .panel-header { background: var(--app-surface); }
+[data-bs-theme=dark] .fin-page .tbl thead th, [data-bs-theme=dark] .cart-page .tbl thead th,
+[data-bs-theme=dark] .fin-page .tbl tfoot td, [data-bs-theme=dark] .cart-page .tbl tfoot td,
+[data-bs-theme=dark] .fin-page .grupo-row td, [data-bs-theme=dark] .cart-page .tbl .grupo-row td {
+    background: var(--app-surface-2); color: var(--app-muted); border-color: var(--app-border);
+}
+[data-bs-theme=dark] .fin-page .tbl tfoot td.text-success { color: var(--bs-success) !important; }
+[data-bs-theme=dark] .fin-page .tbl tfoot td.text-danger { color: var(--bs-danger) !important; }
+[data-bs-theme=dark] .fin-page .nav-mes { background: var(--app-surface); }
+[data-bs-theme=dark] .fin-page .pay-method { background: var(--app-surface-2); }
+[data-bs-theme=dark] .fin-page .lanc-icone { background: #2a2346; color: #b197fc; }
+/* Painel de patrimônio */
+[data-bs-theme=dark] .painel-page .kpi-card {
+    background: linear-gradient(145deg, var(--app-surface) 55%, color-mix(in srgb, var(--accent, #0d6efd) 14%, var(--app-surface)));
+}
+[data-bs-theme=dark] .painel-page .kpi-value { color: #f1f5f9; }
+[data-bs-theme=dark] .painel-page .kpi-label, [data-bs-theme=dark] .painel-page .kpi-foot { color: var(--app-muted); }
+[data-bs-theme=dark] .painel-page .panel { background: var(--app-surface); }
+[data-bs-theme=dark] .painel-page .lanc-icone,
+[data-bs-theme=dark] .fin-page .lanc-icone { background: #2a2346; color: #b197fc; }
+[data-bs-theme=dark] .painel-page .list-group-item { border-color: var(--app-border); color: inherit; }
+[data-bs-theme=dark] .fin-page .list-group-item { border-color: var(--app-border); color: inherit; }
+[data-bs-theme=dark] .bg-purple-subtle { background-color: #2a2346 !important; border-color: #4c3d80 !important; color: #c9b8ff !important; }

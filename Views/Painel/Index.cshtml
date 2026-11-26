@@ -1,0 +1,322 @@
+@using Acoes_Fiis.Services
+@model PainelViewModel
+
+@{
+    ViewData["Title"] = "Painel de Patrimônio";
+
+    var inv = System.Globalization.CultureInfo.InvariantCulture;
+    var pt = PlanejamentoFinanceiro.PtBr;
+    string visao = ViewBag.VisaoAtual as string ?? "Gabriel";
+    string nomeVisao = visao == "Ela" ? "Suely" : visao;
+
+    string J(IEnumerable<decimal> valores) => "[" + string.Join(",", valores.Select(v => Math.Round(v, 2).ToString("F2", inv))) + "]";
+    string S(IEnumerable<string> textos) => "[" + string.Join(",", textos.Select(t => "\"" + t.Replace("\"", "") + "\"")) + "]";
+
+    var labelsMeses = Model.Meses.Select(m => pt.DateTimeFormat.GetAbbreviatedMonthName(m.Mes).TrimEnd('.').ToUpper() + "/" + (m.Ano % 100).ToString("D2")).ToList();
+    var poupancaMensal = Model.Meses.Select(m => m.Entradas > 0 ? Math.Round((m.Entradas - m.Saidas) / m.Entradas * 100m, 1) : 0m).ToList();
+
+    var fatias = new List<(string Nome, decimal Valor, string Cor)>
+    {
+        ("Ações / Cripto", Model.Acoes, "#0d6efd"),
+        ("FIIs", Model.Fiis, "#198754"),
+        ("Renda Fixa", Model.RendaFixa, "#6f42c1"),
+        ("Caixa", Math.Max(0, Model.Caixa), "#0dcaf0"),
+        ("Imóvel", Model.Imovel, "#fd7e14"),
+        ("Veículo", Model.Veiculo, "#adb5bd")
+    }.Where(f => f.Valor > 0).ToList();
+
+    decimal metaReserva = 6m;
+    decimal pctReserva = Model.CustoMensal > 0 ? Math.Min(100m, Model.MesesReserva / metaReserva * 100m) : 0m;
+    string corReserva = Model.MesesReserva >= 6 ? "success" : Model.MesesReserva >= 3 ? "warning" : "danger";
+    decimal pctDivida = Model.Ativos > 0 ? Math.Round(Model.Dividas / Model.Ativos * 100m, 1) : 0m;
+}
+
+<style>
+    .painel-page .kpi-card {
+        --accent: #0d6efd;
+        position: relative; overflow: hidden;
+        border: 1px solid var(--bs-border-color-translucent); border-radius: 1.1rem;
+        background: linear-gradient(145deg, #fff 55%, color-mix(in srgb, var(--accent) 9%, #fff));
+        box-shadow: 0 1px 2px rgba(33, 37, 41, .04);
+    }
+    .painel-page .kpi-card::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 4px; background: var(--accent); }
+    .painel-page .kpi-card > * { position: relative; z-index: 1; }
+    .painel-page .k-liquido { --accent: #0d6efd; }
+    .painel-page .k-ativos { --accent: #198754; }
+    .painel-page .k-dividas { --accent: #dc3545; }
+    .painel-page .k-poupanca { --accent: #6f42c1; }
+    .painel-page .kpi-label { font-size: .7rem; letter-spacing: .06em; text-transform: uppercase; font-weight: 700; color: #6c757d; }
+    .painel-page .kpi-value { font-size: 1.75rem; font-weight: 800; line-height: 1.15; color: #212529; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+    .painel-page .kpi-foot { font-size: .75rem; color: #6c757d; }
+    .painel-page .panel { border: 1px solid var(--bs-border-color-translucent); border-radius: 1rem; overflow: hidden; background: #fff; }
+    .painel-page .panel-header { padding: .9rem 1.25rem; border-bottom: 1px solid var(--bs-border-color-translucent); }
+    .painel-page .lanc-icone { width: 36px; height: 36px; flex: 0 0 36px; border-radius: .65rem; background: #f3f0f9; color: #6f42c1; display: inline-flex; align-items: center; justify-content: center; }
+    .painel-page .empty-state { padding: 1.5rem 1rem; color: #adb5bd; text-align: center; }
+    .painel-page .empty-state i { font-size: 1.8rem; display: block; margin-bottom: .4rem; }
+    .painel-page .chart-box { position: relative; height: 260px; }
+    .painel-page .legenda-dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+    .text-purple { color: #6f42c1 !important; }
+</style>
+
+<div class="container mt-4 painel-page">
+
+    <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4">
+        <div>
+            <h4 class="fw-bold text-dark mb-0"><i class="bi bi-speedometer2 text-primary me-2"></i>Painel de Patrimônio</h4>
+            <small class="text-muted">Visão: <span class="fw-semibold text-dark">@nomeVisao</span> · tudo em um só lugar</small>
+        </div>
+        <a asp-controller="Exportacao" asp-action="Excel" asp-route-visao="@visao" class="btn btn-success rounded-pill px-4 fw-bold shadow-sm">
+            <i class="bi bi-file-earmark-excel me-2"></i>Exportar para Excel
+        </a>
+    </div>
+
+    @* ===== KPIs ===== *@
+    <div class="row g-3 mb-4">
+        <div class="col-12 col-md-6 col-xl-3">
+            <div class="kpi-card k-liquido h-100 p-4">
+                <div class="kpi-label mb-2">Patrimônio líquido</div>
+                <div class="kpi-value @(Model.PatrimonioLiquido >= 0 ? "text-primary" : "text-danger")">@Model.PatrimonioLiquido.ToString("C2")</div>
+                <div class="kpi-foot mt-2">Ativos menos dívidas</div>
+            </div>
+        </div>
+        <div class="col-12 col-md-6 col-xl-3">
+            <div class="kpi-card k-ativos h-100 p-4">
+                <div class="kpi-label mb-2">Total de ativos</div>
+                <div class="kpi-value text-success">@Model.Ativos.ToString("C2")</div>
+                <div class="kpi-foot mt-2">Investido: <strong>@Model.Investido.ToString("C0")</strong></div>
+            </div>
+        </div>
+        <div class="col-12 col-md-6 col-xl-3">
+            <div class="kpi-card k-dividas h-100 p-4">
+                <div class="kpi-label mb-2">Dívidas</div>
+                <div class="kpi-value text-danger">@Model.Dividas.ToString("C2")</div>
+                <div class="kpi-foot mt-2">@pctDivida.ToString("0.#")% dos ativos · imóvel @Model.DividaImovel.ToString("C0")@(Model.DividaVeiculo > 0 ? $" · carro {Model.DividaVeiculo:C0}" : "")</div>
+            </div>
+        </div>
+        <div class="col-12 col-md-6 col-xl-3">
+            <div class="kpi-card k-poupanca h-100 p-4">
+                <div class="kpi-label mb-2">Taxa de poupança</div>
+                <div class="kpi-value text-purple">@Model.TaxaPoupancaMes.ToString("0.#")%</div>
+                <div class="kpi-foot mt-2">no mês · média 12 meses: <strong>@Model.TaxaPoupanca12m.ToString("0.#")%</strong></div>
+            </div>
+        </div>
+    </div>
+
+    @* ===== Gráficos ===== *@
+    <div class="row g-3 mb-4">
+        <div class="col-12 col-lg-8">
+            <div class="panel shadow-sm h-100">
+                <div class="panel-header"><h6 class="mb-0 fw-bold"><i class="bi bi-graph-up-arrow text-primary me-2"></i>Evolução do patrimônio</h6></div>
+                <div class="p-3">
+                    @if (Model.EvolucaoValores.Count < 2)
+                    {
+                        <div class="empty-state"><i class="bi bi-graph-up"></i>O histórico é gravado a cada mês quando você abre a tela de Carteira. Volte aqui nos próximos meses.</div>
+                    }
+                    else
+                    {
+                        <div class="chart-box"><canvas id="chartEvolucao"></canvas></div>
+                    }
+                </div>
+            </div>
+        </div>
+        <div class="col-12 col-lg-4">
+            <div class="panel shadow-sm h-100">
+                <div class="panel-header"><h6 class="mb-0 fw-bold"><i class="bi bi-pie-chart text-success me-2"></i>Onde está o patrimônio</h6></div>
+                <div class="p-3">
+                    @if (!fatias.Any())
+                    {
+                        <div class="empty-state"><i class="bi bi-pie-chart"></i>Sem ativos cadastrados.</div>
+                    }
+                    else
+                    {
+                        <div style="position: relative; height: 190px;"><canvas id="chartAlocacao"></canvas></div>
+                        <div class="mt-3 small">
+                            @foreach (var f in fatias)
+                            {
+                                <div class="d-flex justify-content-between py-1">
+                                    <span><span class="legenda-dot me-2" style="background: @f.Cor"></span>@f.Nome</span>
+                                    <span class="fw-semibold">@f.Valor.ToString("C0") <span class="text-muted">(@((f.Valor / Model.Ativos * 100m).ToString("0")+"%"))</span></span>
+                                </div>
+                            }
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="row g-3 mb-4">
+        <div class="col-12 col-lg-8">
+            <div class="panel shadow-sm h-100">
+                <div class="panel-header"><h6 class="mb-0 fw-bold"><i class="bi bi-piggy-bank text-purple me-2"></i>Taxa de poupança nos últimos 12 meses</h6></div>
+                <div class="p-3"><div class="chart-box" style="height: 220px;"><canvas id="chartPoupanca"></canvas></div></div>
+            </div>
+        </div>
+
+        <div class="col-12 col-lg-4">
+            <div class="panel shadow-sm h-100">
+                <div class="panel-header d-flex justify-content-between align-items-center">
+                    <h6 class="mb-0 fw-bold"><i class="bi bi-shield-check text-info me-2"></i>Reserva de emergência</h6>
+                    <a asp-controller="Carteiras" asp-action="Index" asp-route-visao="@visao" class="small text-decoration-none">detalhes</a>
+                </div>
+                <div class="p-4 text-center">
+                    @if (Model.CustoMensal <= 0)
+                    {
+                        <div class="empty-state"><i class="bi bi-shield"></i>Sem despesas suficientes nos últimos 6 meses para calcular.</div>
+                    }
+                    else
+                    {
+                        <div class="display-5 fw-bold text-@corReserva mb-0">@Model.MesesReserva.ToString("0.#", pt)</div>
+                        <div class="text-muted small mb-3">meses de custo de vida cobertos</div>
+                        <div class="progress rounded-pill mb-2" style="height: 12px;">
+                            <div class="progress-bar bg-@corReserva" style="width: @(pctReserva.ToString("0.##", inv))%"></div>
+                        </div>
+                        <div class="small text-muted">Liquidez <strong>@Model.Liquidez.ToString("C0")</strong> · custo mensal <strong>@Model.CustoMensal.ToString("C0")</strong></div>
+                        <div class="small text-muted">Meta: @metaReserva.ToString("0") meses</div>
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+
+    @* ===== Compromissos ===== *@
+    <div class="row g-3">
+        <div class="col-12 col-lg-4">
+            <div class="panel shadow-sm h-100">
+                <div class="panel-header"><h6 class="mb-0 fw-bold"><i class="bi bi-calendar-event text-danger me-2"></i>Próximos vencimentos</h6></div>
+                <div class="list-group list-group-flush">
+                    @if (!Model.Vencimentos.Any())
+                    {
+                        <div class="empty-state"><i class="bi bi-calendar-check"></i>Nada vencendo nos próximos 30 dias.</div>
+                    }
+                    @foreach (var v in Model.Vencimentos.Take(6))
+                    {
+                        string icone = v.Tipo == "Fatura" ? "bi-credit-card-2-front" : v.Tipo == "Financiamento" ? "bi-house-door" : "bi-receipt";
+                        string cor = v.Atrasado ? "danger" : v.Dias <= 3 ? "warning" : "secondary";
+                        string quando = v.Atrasado ? $"atrasada {-v.Dias}d" : v.Dias == 0 ? "hoje" : v.Dias == 1 ? "amanhã" : $"em {v.Dias}d";
+                        <div class="list-group-item d-flex align-items-center gap-3 px-3 py-2 bg-transparent">
+                            <span class="lanc-icone"><i class="bi @icone"></i></span>
+                            <div class="flex-grow-1 lh-sm">
+                                <div class="fw-semibold small">@v.Descricao</div>
+                                <small class="text-muted">@v.Data.ToString("dd/MM") · <span class="text-@cor fw-semibold">@quando</span></small>
+                            </div>
+                            <span class="fw-bold small text-nowrap">@v.Valor.ToString("C2")</span>
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+
+        <div class="col-12 col-lg-4">
+            <div class="panel shadow-sm h-100">
+                <div class="panel-header"><h6 class="mb-0 fw-bold"><i class="bi bi-bullseye text-primary me-2"></i>Orçamento do mês</h6></div>
+                <div class="p-3">
+                    @if (!Model.Orcamentos.Any())
+                    {
+                        <div class="empty-state"><i class="bi bi-bullseye"></i>Defina os tetos em <a asp-controller="Financeiros" asp-action="Index" asp-route-visao="@visao">Controle</a>.</div>
+                    }
+                    @foreach (var o in Model.Orcamentos.Take(5))
+                    {
+                        <div class="mb-3">
+                            <div class="d-flex justify-content-between small mb-1">
+                                <span class="fw-semibold">@o.Categoria</span>
+                                <span class="text-@o.Cor fw-bold">@o.Gasto.ToString("C0") / @o.Limite.ToString("C0")</span>
+                            </div>
+                            <div class="progress" style="height: 7px;">
+                                <div class="progress-bar bg-@o.Cor" style="width: @(Math.Min(100m, o.Percentual).ToString("0.##", inv))%"></div>
+                            </div>
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+
+        <div class="col-12 col-lg-4">
+            <div class="panel shadow-sm h-100">
+                <div class="panel-header"><h6 class="mb-0 fw-bold"><i class="bi bi-credit-card text-purple me-2"></i>Cartões</h6></div>
+                <div class="p-3">
+                    @if (!Model.Cartoes.Any())
+                    {
+                        <div class="empty-state"><i class="bi bi-credit-card"></i>Nenhum cartão cadastrado.</div>
+                    }
+                    @foreach (var c in Model.Cartoes)
+                    {
+                        <div class="d-flex justify-content-between align-items-center mb-3">
+                            <div class="lh-sm">
+                                <div class="fw-semibold">@c.Cartao.Nome</div>
+                                <small class="text-muted">fatura aberta · fecha @c.Atual.Fechamento.ToString("dd/MM")</small>
+                            </div>
+                            <div class="text-end lh-sm">
+                                <div class="fw-bold">@c.Atual.Total.ToString("C2")</div>
+                                <small class="text-muted">próxima @c.Proxima.Total.ToString("C0")</small>
+                            </div>
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script>
+        const brl = v => 'R$ ' + Number(v).toLocaleString('pt-BR', { maximumFractionDigits: 0 });
+        const eixoTexto = '#94a3b8';
+
+        const evolucao = document.getElementById('chartEvolucao');
+        if (evolucao) {
+            new Chart(evolucao, {
+                type: 'line',
+                data: {
+                    labels: @Html.Raw(S(Model.EvolucaoLabels)),
+                    datasets: [{
+                        label: 'Patrimônio',
+                        data: @Html.Raw(J(Model.EvolucaoValores)),
+                        borderColor: '#0d6efd', backgroundColor: 'rgba(13,110,253,.12)',
+                        fill: true, tension: .3, pointRadius: 3
+                    }]
+                },
+                options: {
+                    responsive: true, maintainAspectRatio: false,
+                    plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => brl(c.parsed.y) } } },
+                    scales: { x: { ticks: { color: eixoTexto } }, y: { ticks: { color: eixoTexto, callback: brl } } }
+                }
+            });
+        }
+
+        const alocacao = document.getElementById('chartAlocacao');
+        if (alocacao) {
+            new Chart(alocacao, {
+                type: 'doughnut',
+                data: {
+                    labels: @Html.Raw(S(fatias.Select(f => f.Nome))),
+                    datasets: [{ data: @Html.Raw(J(fatias.Select(f => f.Valor))), backgroundColor: @Html.Raw(S(fatias.Select(f => f.Cor))), borderWidth: 0 }]
+                },
+                options: {
+                    responsive: true, maintainAspectRatio: false, cutout: '68%',
+                    plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => c.label + ': ' + brl(c.parsed) } } }
+                }
+            });
+        }
+
+        const poupanca = [@Html.Raw(string.Join(",", poupancaMensal.Select(p => p.ToString("F1", inv))))];
+        new Chart(document.getElementById('chartPoupanca'), {
+            type: 'bar',
+            data: {
+                labels: @Html.Raw(S(labelsMeses)),
+                datasets: [{
+                    label: 'Poupança (%)',
+                    data: poupanca,
+                    backgroundColor: poupanca.map(p => p >= 20 ? '#198754' : p >= 0 ? '#ffc107' : '#dc3545'),
+                    borderRadius: 6
+                }]
+            },
+            options: {
+                responsive: true, maintainAspectRatio: false,
+                plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => c.parsed.y.toFixed(1) + '%' } } },
+                scales: { x: { ticks: { color: eixoTexto } }, y: { ticks: { color: eixoTexto, callback: v => v + '%' } } }
+            }
+        });
+    </script>
+}

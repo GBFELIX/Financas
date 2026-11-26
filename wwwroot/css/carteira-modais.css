@@ -1,0 +1,87 @@
+/* Visual unificado dos modais e páginas de Views/Carteiras (Edit, Delete e _Modal*).
+   Só usa as classes Bootstrap que as views já têm; não exige mudança de HTML. */
+
+.modal-backdrop.show { opacity: .55; backdrop-filter: blur(3px); }
+
+.modal.fade .modal-dialog { transform: translateY(14px) scale(.985); transition: transform .22s ease-out, opacity .22s; }
+.modal.show .modal-dialog { transform: none; }
+
+.modal-content {
+    border: 1px solid var(--bs-border-color-translucent) !important;
+    border-radius: 1.25rem !important;
+    overflow: hidden;
+    box-shadow: 0 1.5rem 3.5rem rgba(15, 23, 42, .28) !important;
+}
+
+/* ===== Cabeçalhos ===== */
+.modal-header { padding: 1rem 1.5rem; border-bottom: 1px solid var(--bs-border-color-translucent); }
+.modal-header .modal-title { font-size: 1.05rem; font-weight: 700; letter-spacing: .01em; }
+.modal-header .modal-title i { opacity: .9; }
+.modal-header .btn-close { opacity: .7; transition: opacity .15s, transform .15s; }
+.modal-header .btn-close:hover { opacity: 1; transform: rotate(90deg); }
+
+.modal-header.bg-dark { background: linear-gradient(135deg, #0f172a, #334155) !important; }
+.modal-header.bg-success { background: linear-gradient(135deg, #146c43, #20a566) !important; }
+.modal-header.bg-danger { background: linear-gradient(135deg, #a52834, #dc3545) !important; }
+.modal-header.bg-secondary { background: linear-gradient(135deg, #475569, #64748b) !important; }
+.modal-header.bg-warning { background: linear-gradient(135deg, #f59e0b, #fbbf24) !important; color: #3b2a00; }
+.modal-header.bg-info { background: linear-gradient(135deg, #0aa2c0, #3dd5f3) !important; }
+.modal-header.bg-light { background: var(--bs-tertiary-bg) !important; }
+
+/* ===== Corpo e formulários ===== */
+.modal-body .form-label,
+.modal-body label.small {
+    font-size: .7rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; margin-bottom: .35rem;
+}
+.modal-body .form-control,
+.modal-body .form-select,
+.modal-body .input-group-text { border-radius: .65rem; }
+.modal-body .input-group > .form-control { border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.modal-body .input-group > .input-group-text:first-child { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.modal-body .form-control:focus,
+.modal-body .form-select:focus {
+    border-color: rgba(13, 110, 253, .6);
+    box-shadow: 0 0 0 .2rem rgba(13, 110, 253, .15);
+}
+.modal-body .form-control[readonly] { opacity: .8; }
+.modal-body hr { opacity: .1; }
+
+.modal-body .card { border-radius: 1rem; }
+.modal-body .card.shadow-sm,
+.modal-body .card.shadow { transition: transform .15s ease, box-shadow .15s ease; }
+.modal-body .card.hover-shadow:hover { transform: translateY(-2px); box-shadow: 0 .6rem 1.2rem rgba(15, 23, 42, .15) !important; }
+
+/* ===== Tabelas dentro dos modais ===== */
+.modal-body .table { --bs-table-bg: transparent; }
+.modal-body .table thead th,
+.modal-body .table-light th {
+    font-size: .68rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase;
+    white-space: nowrap; border-bottom: 1px solid var(--bs-border-color);
+}
+.modal-body .table td { padding-top: .6rem; padding-bottom: .6rem; font-variant-numeric: tabular-nums; vertical-align: middle; }
+.modal-body .table-hover > tbody > tr:hover > * { --bs-table-hover-bg: rgba(13, 110, 253, .06); }
+
+/* ===== Abas ===== */
+.modal-content .nav-tabs { border-bottom: 1px solid var(--bs-border-color-translucent); gap: .25rem; }
+.modal-content .nav-tabs .nav-link {
+    border: 0; border-bottom: 3px solid transparent; border-radius: .5rem .5rem 0 0;
+    font-size: .78rem; font-weight: 700; letter-spacing: .04em; transition: color .15s, border-color .15s, background-color .15s;
+}
+.modal-content .nav-tabs .nav-link:hover { background-color: rgba(13, 110, 253, .07); }
+.modal-content .nav-tabs .nav-link.active { border-bottom-color: var(--bs-primary); background: transparent; }
+.modal-header .nav-link.active { border-bottom-color: #fff; }
+
+/* ===== Rodapé ===== */
+.modal-footer { padding: .9rem 1.5rem; gap: .5rem; }
+.modal-footer.bg-light { background: var(--bs-tertiary-bg) !important; border-top: 1px solid var(--bs-border-color-translucent) !important; }
+
+/* ===== Botões ===== */
+.modal-content .btn { border-radius: .65rem; font-weight: 600; transition: transform .12s ease, box-shadow .12s ease; }
+.modal-content .btn:not(.btn-close):hover { transform: translateY(-1px); }
+.modal-content .btn-primary, .modal-content .btn-success, .modal-content .btn-danger { box-shadow: 0 .25rem .6rem rgba(15, 23, 42, .15); }
+
+/* ===== Barras e rolagem ===== */
+.modal-content .progress { height: .6rem; border-radius: 999px; }
+.modal-body { scrollbar-width: thin; }
+.modal-body::-webkit-scrollbar { width: 8px; }
+.modal-body::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, .45); border-radius: 8px; }

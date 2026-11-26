@@ -1,0 +1,24 @@
+{
+  // ============================================================
+  //  CENTRAL DE COMANDO DO BANCO DE DADOS
+  //  Para trocar de banco, mude APENAS o valor de "Modo":
+  //    "Local" -> SQL Express desta máquina (backup para o Drive continua ativo)
+  //    "Azure" -> Azure SQL Database (o mesmo banco nas duas máquinas; backup do Drive desligado)
+  //  Depois de alterar, reinicie o app.
+  //  Atalho sem editar o arquivo: variável de ambiente  Banco__Modo=Azure
+  // ============================================================
+  "Banco": {
+    "Modo": "Local",
+
+    "Local": {
+      "ConnectionString": "server=gabriel\\sqlexpress;database=investimentos;integrated security=true;encrypt=true;trustservercertificate=true;"
+    },
+
+    "Azure": {
+      // Não coloque a senha aqui. Guarde-a fora do arquivo (rode na pasta do projeto):
+      //   dotnet user-secrets set "Banco:Azure:Senha" "SUA_SENHA"
+      // ou use a variável de ambiente Banco__Azure__Senha.
+      "ConnectionString": "Server=tcp:SEU-SERVIDOR.database.windows.net,1433;Initial Catalog=investimentos;User ID=SEU-USUARIO;Encrypt=True;TrustServerCertificate=False;Connection Timeout=60;"
+    }
+  }
+}

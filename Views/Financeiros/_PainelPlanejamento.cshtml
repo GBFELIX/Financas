@@ -1,0 +1,330 @@
+@using Acoes_Fiis.Services
+@model FluxoCaixaViewModel
+
+@{
+    string visao = ViewBag.VisaoAtual as string ?? "Gabriel";
+    var pt = PlanejamentoFinanceiro.PtBr;
+    var tetoPorCategoria = Model.Tetos.ToDictionary(t => t.Categoria, t => t.ValorLimite);
+    var totalLimite = Model.Orcamentos.Sum(o => o.Limite);
+    var totalGasto = Model.Orcamentos.Sum(o => o.Gasto);
+}
+
+<div class="row g-3 mb-4">
+
+    @* ===== Próximos vencimentos ===== *@
+    <div class="col-12 col-xl-4">
+        <div class="panel shadow-sm h-100">
+            <div class="panel-header d-flex justify-content-between align-items-center">
+                <h6 class="mb-0 fw-bold d-flex align-items-center gap-2"><i class="bi bi-calendar-event text-danger"></i> Próximos vencimentos</h6>
+                <span class="badge text-bg-light border rounded-pill">30 dias</span>
+            </div>
+            <div class="list-group list-group-flush">
+                @if (!Model.Vencimentos.Any())
+                {
+                    <div class="empty-state"><i class="bi bi-calendar-check"></i>Nada vencendo.<br /><small>Informe o dia de vencimento nas contas fixas e nos cartões.</small></div>
+                }
+                @foreach (var v in Model.Vencimentos.Take(8))
+                {
+                    string icone = v.Tipo == "Fatura" ? "bi-credit-card-2-front" : v.Tipo == "Financiamento" ? "bi-house-door" : "bi-receipt";
+                    string cor = v.Atrasado ? "danger" : v.Dias <= 3 ? "warning" : "secondary";
+                    string quando = v.Atrasado ? $"atrasada {-v.Dias}d" : v.Dias == 0 ? "hoje" : v.Dias == 1 ? "amanhã" : $"em {v.Dias}d";
+                    <div class="list-group-item d-flex align-items-center gap-3 px-3 py-2 bg-transparent">
+                        <span class="lanc-icone"><i class="bi @icone"></i></span>
+                        <div class="flex-grow-1 lh-sm">
+                            <div class="fw-semibold small">@v.Descricao</div>
+                            <small class="text-muted">@v.Data.ToString("dd/MM") · <span class="text-@cor fw-semibold">@quando</span></small>
+                        </div>
+                        <span class="fw-bold small text-nowrap">@v.Valor.ToString("C2")</span>
+                    </div>
+                }
+                @if (Model.Vencimentos.Count > 8)
+                {
+                    <div class="text-center small text-muted py-2">+ @(Model.Vencimentos.Count - 8) vencimento(s) nos próximos 30 dias</div>
+                }
+            </div>
+        </div>
+    </div>
+
+    @* ===== Orçamento ===== *@
+    <div class="col-12 col-xl-4">
+        <div class="panel shadow-sm h-100">
+            <div class="panel-header d-flex justify-content-between align-items-center">
+                <h6 class="mb-0 fw-bold d-flex align-items-center gap-2"><i class="bi bi-bullseye text-primary"></i> Orçamento do mês</h6>
+                <button type="button" class="btn btn-sm btn-outline-primary rounded-pill px-3" data-bs-toggle="modal" data-bs-target="#modalOrcamento">
+                    <i class="bi bi-sliders me-1"></i>Tetos
+                </button>
+            </div>
+            <div class="p-3">
+                @if (!Model.Orcamentos.Any())
+                {
+                    <div class="empty-state py-3"><i class="bi bi-bullseye"></i>Defina um teto por categoria e acompanhe o quanto já gastou.</div>
+                }
+                else
+                {
+                    <div class="d-flex justify-content-between small text-muted mb-3">
+                        <span>Gasto nas categorias com teto</span>
+                        <strong class="@(totalGasto > totalLimite ? "text-danger" : "text-body")">@totalGasto.ToString("C0") / @totalLimite.ToString("C0")</strong>
+                    </div>
+                    @foreach (var o in Model.Orcamentos)
+                    {
+                        <div class="mb-3">
+                            <div class="d-flex justify-content-between small mb-1">
+                                <span class="fw-semibold">@o.Categoria</span>
+                                <span class="text-@o.Cor fw-bold">@o.Percentual.ToString("0")%</span>
+                            </div>
+                            <div class="progress" style="height: 8px;">
+                                <div class="progress-bar bg-@o.Cor" role="progressbar" style="width: @(Math.Min(100m, o.Percentual).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture))%"></div>
+                            </div>
+                            <div class="d-flex justify-content-between small text-muted mt-1">
+                                <span>@o.Gasto.ToString("C2") de @o.Limite.ToString("C2")</span>
+                                <span>@(o.Restante >= 0 ? $"sobram {o.Restante:C2}" : $"estourou {(-o.Restante):C2}")</span>
+                            </div>
+                        </div>
+                    }
+                }
+            </div>
+        </div>
+    </div>
+
+    @* ===== Cartões ===== *@
+    <div class="col-12 col-xl-4">
+        <div class="panel shadow-sm h-100">
+            <div class="panel-header d-flex justify-content-between align-items-center">
+                <h6 class="mb-0 fw-bold d-flex align-items-center gap-2"><i class="bi bi-credit-card text-purple"></i> Faturas dos cartões</h6>
+                @if (Model.Cartoes.Any())
+                {
+                    <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill px-3" data-bs-toggle="modal" data-bs-target="#modalCartoes">
+                        <i class="bi bi-gear me-1"></i>Ajustar
+                    </button>
+                }
+            </div>
+            <div class="p-3">
+                @if (!Model.Cartoes.Any())
+                {
+                    <div class="empty-state py-3"><i class="bi bi-credit-card"></i>Cadastre um cartão em "Lançar gasto" para acompanhar a fatura.</div>
+                }
+                @foreach (var c in Model.Cartoes)
+                {
+                    bool configurado = c.Cartao.DiaFechamento.HasValue && c.Cartao.DiaVencimento.HasValue;
+                    <div class="mb-3 pb-3 border-bottom">
+                        <div class="d-flex justify-content-between align-items-start">
+                            <div>
+                                <div class="fw-bold"><i class="bi bi-credit-card-2-front me-1 text-purple"></i>@c.Cartao.Nome</div>
+                                <small class="text-muted">
+                                    @if (configurado)
+                                    {
+                                        <text>fecha dia @c.Cartao.DiaFechamento · vence dia @c.Cartao.DiaVencimento</text>
+                                    }
+                                    else
+                                    {
+                                        <a href="#" class="text-warning" data-bs-toggle="modal" data-bs-target="#modalCartoes">Informe fechamento e vencimento</a>
+                                    }
+                                </small>
+                            </div>
+                            <div class="text-end">
+                                <div class="fw-bold">@c.Atual.Total.ToString("C2")</div>
+                                <small class="text-muted">fatura aberta · fecha @c.Atual.Fechamento.ToString("dd/MM")</small>
+                            </div>
+                        </div>
+
+                        @if (c.Anterior.Total > 0 && c.Anterior.Vencimento.HasValue && c.Anterior.Vencimento.Value.Date >= DateTime.Today)
+                        {
+                            <div class="d-flex justify-content-between small mt-2 text-danger">
+                                <span><i class="bi bi-exclamation-circle me-1"></i>Fechada, vence @c.Anterior.Vencimento.Value.ToString("dd/MM")</span>
+                                <strong>@c.Anterior.Total.ToString("C2")</strong>
+                            </div>
+                        }
+                        <div class="d-flex justify-content-between small mt-1 text-muted">
+                            <span>Próxima fatura</span>
+                            <span class="fw-semibold">@c.Proxima.Total.ToString("C2")</span>
+                        </div>
+
+                        @if (c.Cartao.Limite.HasValue)
+                        {
+                            string corLimite = c.PercentualLimite >= 90 ? "danger" : c.PercentualLimite >= 70 ? "warning" : "primary";
+                            <div class="progress mt-2" style="height: 6px;">
+                                <div class="progress-bar bg-@corLimite" style="width: @(Math.Min(100m, c.PercentualLimite).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture))%"></div>
+                            </div>
+                            <div class="d-flex justify-content-between small text-muted mt-1">
+                                <span>Limite comprometido: @c.Comprometido.ToString("C0")</span>
+                                <span>disponível @((c.LimiteDisponivel ?? 0m).ToString("C0"))</span>
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+</div>
+
+@* ===== Parcelamentos ativos + comparativo por categoria ===== *@
+<div class="row g-3 mb-4">
+    <div class="col-12 col-xl-7">
+        <div class="panel shadow-sm h-100">
+            <div class="panel-header d-flex justify-content-between align-items-center">
+                <h6 class="mb-0 fw-bold d-flex align-items-center gap-2"><i class="bi bi-layers text-info"></i> Parcelado a pagar</h6>
+                @if (Model.Parcelamentos.Any())
+                {
+                    <span class="badge text-bg-light border rounded-pill">@Model.Parcelamentos.Sum(p => p.ValorRestante).ToString("C0") comprometidos</span>
+                }
+            </div>
+            <div class="p-3">
+                @if (!Model.Parcelamentos.Any())
+                {
+                    <div class="empty-state py-3"><i class="bi bi-layers"></i>Nenhuma compra parcelada em andamento.<br /><small>Compras com "Nº de parcelas" maior que 1 aparecem aqui.</small></div>
+                }
+                else
+                {
+                    @if (Model.ComprometidoMeses.Any())
+                    {
+                        decimal maxMes = Model.ComprometidoMeses.Max(c => c.Valor);
+                        <div class="d-flex align-items-end gap-1 mb-3" style="height: 64px;" title="Parcelas já lançadas nos próximos meses">
+                            @foreach (var c in Model.ComprometidoMeses)
+                            {
+                                decimal alt = maxMes > 0 ? Math.Max(8m, c.Valor / maxMes * 100m) : 8m;
+                                <div class="flex-fill text-center" style="min-width: 0;">
+                                    <div class="bg-info bg-opacity-50 rounded-top" style="height: @(((int)(alt * 0.44m)).ToString())px;" title="@c.Valor.ToString("C2")"></div>
+                                    <div class="text-muted" style="font-size: .62rem;">@c.Mes.ToString("D2")/@(c.Ano % 100)</div>
+                                </div>
+                            }
+                        </div>
+                    }
+                    @foreach (var p in Model.Parcelamentos)
+                    {
+                        decimal pct = p.Total > 0 ? Math.Round((decimal)p.Pagas / p.Total * 100m, 0) : 0m;
+                        <div class="d-flex align-items-center gap-3 mb-2 pb-2 border-bottom">
+                            <div class="flex-grow-1 lh-sm">
+                                <div class="fw-semibold small">@p.Descricao</div>
+                                <small class="text-muted">@p.Pagas/@p.Total pagas · @p.Restantes restante(s) de @p.ValorParcela.ToString("C2") · próxima @(p.ProximaData?.ToString("dd/MM") ?? "—") · termina @p.UltimaData.ToString("MM/yyyy")</small>
+                                <div class="progress mt-1" style="height: 5px;">
+                                    <div class="progress-bar bg-info" style="width: @pct.ToString("0", System.Globalization.CultureInfo.InvariantCulture)%"></div>
+                                </div>
+                            </div>
+                            <div class="text-end">
+                                <div class="fw-bold small">@p.ValorRestante.ToString("C2")</div>
+                                <form asp-action="ExcluirParcelamento" asp-route-visao="@visao" method="post" onsubmit="return confirm('Cancelar as @p.Restantes parcelas futuras desta compra?');">
+                                    <input type="hidden" name="grupo" value="@p.Grupo" />
+                                    <input type="hidden" name="modo" value="futuras" />
+                                    <input type="hidden" name="mes" value="@Model.MesAtual" />
+                                    <input type="hidden" name="ano" value="@Model.AnoAtual" />
+                                    <button type="submit" class="btn btn-link btn-sm text-danger p-0" style="font-size: .72rem;">cancelar restantes</button>
+                                </form>
+                            </div>
+                        </div>
+                    }
+                }
+            </div>
+        </div>
+    </div>
+
+    <div class="col-12 col-xl-5">
+        <div class="panel shadow-sm h-100">
+            <div class="panel-header d-flex justify-content-between align-items-center">
+                <h6 class="mb-0 fw-bold d-flex align-items-center gap-2"><i class="bi bi-graph-up-arrow text-warning"></i> Gasto vs. média (3 meses)</h6>
+                <a asp-action="Fechamento" asp-route-visao="@visao" asp-route-mes="@Model.MesAtual" asp-route-ano="@Model.AnoAtual" class="btn btn-sm btn-outline-secondary rounded-pill px-3">
+                    <i class="bi bi-clipboard-check me-1"></i>Fechamento
+                </a>
+            </div>
+            <div class="p-3">
+                @if (!Model.Variacoes.Any())
+                {
+                    <div class="empty-state py-3"><i class="bi bi-graph-up"></i>Precisa de pelo menos um mês anterior com gastos.</div>
+                }
+                else
+                {
+                    @foreach (var v in Model.Variacoes.Where(x => x.Atual > 0 || x.Media > 0).Take(6))
+                    {
+                        string cor = v.Acima ? "danger" : v.Media > 0 && v.Atual < v.Media * 0.8m ? "success" : "secondary";
+                        string seta = v.Diferenca > 0 ? "bi-arrow-up-right" : v.Diferenca < 0 ? "bi-arrow-down-right" : "bi-dash";
+                        <div class="d-flex justify-content-between align-items-center small mb-2">
+                            <div class="lh-sm">
+                                <div class="fw-semibold">@v.Categoria</div>
+                                <small class="text-muted">média @v.Media.ToString("C0") · agora @v.Atual.ToString("C0")</small>
+                            </div>
+                            <span class="badge text-bg-@cor rounded-pill"><i class="bi @seta me-1"></i>@(v.Media > 0 ? $"{v.Percentual:+0;-0;0}%" : "novo")</span>
+                        </div>
+                    }
+                }
+            </div>
+        </div>
+    </div>
+</div>
+
+@* ===== Modal: tetos do orçamento ===== *@
+<div class="modal fade" id="modalOrcamento" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-0 shadow-lg rounded-4">
+            <div class="modal-header bg-primary text-white border-0">
+                <h5 class="modal-title fw-bold"><i class="bi bi-bullseye me-2"></i>Teto de gastos por categoria</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <form asp-action="SalvarOrcamentos" asp-route-visao="@visao" method="post">
+                <input type="hidden" name="mes" value="@Model.MesAtual" />
+                <input type="hidden" name="ano" value="@Model.AnoAtual" />
+                <div class="modal-body p-4">
+                    <p class="small text-muted">Valor máximo mensal por categoria. Deixe em branco ou 0 para não ter teto.</p>
+                    @foreach (var categoria in PlanejamentoFinanceiro.CategoriasDespesa)
+                    {
+                        <div class="row g-2 align-items-center mb-2">
+                            <div class="col-6 fw-semibold small">
+                                @categoria
+                                <input type="hidden" name="categorias" value="@categoria" />
+                            </div>
+                            <div class="col-6">
+                                <div class="input-group input-group-sm">
+                                    <span class="input-group-text">R$</span>
+                                    <input type="text" inputmode="decimal" name="limites" class="form-control text-end" placeholder="0,00"
+                                           value="@(tetoPorCategoria.TryGetValue(categoria, out var teto) ? teto.ToString("F2", pt) : "")" />
+                                </div>
+                            </div>
+                        </div>
+                    }
+                </div>
+                <div class="modal-footer border-0">
+                    <button type="button" class="btn btn-light rounded-pill px-4" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="submit" class="btn btn-primary rounded-pill px-4 fw-bold">Salvar tetos</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+@* ===== Modal: ajuste dos cartões ===== *@
+<div class="modal fade" id="modalCartoes" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-lg">
+        <div class="modal-content border-0 shadow-lg rounded-4">
+            <div class="modal-header bg-dark text-white border-0">
+                <h5 class="modal-title fw-bold"><i class="bi bi-credit-card me-2"></i>Fechamento, vencimento e limite</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body p-4">
+                <p class="small text-muted">A fatura é calculada somando os lançamentos feitos com o cartão. Compras após o dia de fechamento entram na fatura seguinte.</p>
+                @foreach (var c in Model.Cartoes)
+                {
+                    <form asp-action="ConfigurarCartao" asp-route-visao="@visao" method="post" class="row g-2 align-items-end mb-3 pb-3 border-bottom">
+                        <input type="hidden" name="id" value="@c.Cartao.Id" />
+                        <input type="hidden" name="mes" value="@Model.MesAtual" />
+                        <input type="hidden" name="ano" value="@Model.AnoAtual" />
+                        <div class="col-12 col-md-3 fw-bold">@c.Cartao.Nome</div>
+                        <div class="col-4 col-md-2">
+                            <label class="form-label small mb-0 text-muted">Fecha dia</label>
+                            <input type="number" name="diaFechamento" min="1" max="31" class="form-control form-control-sm" value="@c.Cartao.DiaFechamento" />
+                        </div>
+                        <div class="col-4 col-md-2">
+                            <label class="form-label small mb-0 text-muted">Vence dia</label>
+                            <input type="number" name="diaVencimento" min="1" max="31" class="form-control form-control-sm" value="@c.Cartao.DiaVencimento" />
+                        </div>
+                        <div class="col-4 col-md-3">
+                            <label class="form-label small mb-0 text-muted">Limite (R$)</label>
+                            <input type="text" inputmode="decimal" name="limite" class="form-control form-control-sm text-end" placeholder="opcional"
+                                   value="@(c.Cartao.Limite.HasValue ? c.Cartao.Limite.Value.ToString("F2", pt) : "")" />
+                        </div>
+                        <div class="col-12 col-md-2">
+                            <button type="submit" class="btn btn-sm btn-dark w-100 rounded-pill fw-bold">Salvar</button>
+                        </div>
+                    </form>
+                }
+            </div>
+        </div>
+    </div>
+</div>

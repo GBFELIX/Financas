@@ -1,0 +1,76 @@
+@model Financeiro
+
+@{
+    bool entrada = Model.Tipo == "Entrada";
+    int dias = (Model.Data.Date - DateTime.Today).Days;
+    string corData = dias <= 0 ? (entrada ? "text-success fw-bold" : "text-primary fw-bold")
+                   : dias == 1 ? "text-danger fw-bold" : "text-muted";
+    string corLinha = entrada && dias <= 0 ? "bg-success-subtle bg-opacity-50" : "";
+
+    string categoria = string.IsNullOrWhiteSpace(Model.Categoria) ? "Outros" : Model.Categoria;
+    string pagamento = Model.Pagamento ?? string.Empty;
+
+    string icone = categoria switch
+    {
+        "Salário" => "bi-cash-stack",
+        "Alimentação" => "bi-egg-fried",
+        "Transporte" => "bi-car-front",
+        "Lazer" => "bi-controller",
+        "Investimento" => "bi-graph-up-arrow",
+        "Roupas/Shopping" => "bi-bag-check",
+        "Estudos" => "bi-book",
+        "Eletrônicos" => "bi-cpu",
+        "Farmácia" => "bi-capsule",
+        "Serviços" => "bi-tools",
+        "Moradia" => "bi-house-door",
+        _ => "bi-tag"
+    };
+
+    string badge = categoria switch
+    {
+        "Salário" or "Investimento" => "bg-success-subtle text-success-emphasis",
+        "Moradia" => "bg-info-subtle text-info-emphasis",
+        "Alimentação" => "bg-warning-subtle text-warning-emphasis",
+        "Transporte" => "bg-primary-subtle text-primary-emphasis",
+        "Farmácia" => "bg-danger-subtle text-danger-emphasis",
+        _ => "bg-light text-secondary-emphasis"
+    };
+
+    string iconePagamento = pagamento.Contains("Crédito") ? "bi-credit-card text-primary"
+                          : pagamento.Contains("Débito") ? "bi-credit-card-2-front text-secondary"
+                          : pagamento.Contains("Pix") ? "bi-qr-code text-info"
+                          : "bi-wallet2 text-secondary";
+
+    string busca = $"{Model.Descricao} {categoria} {pagamento}".ToLowerInvariant();
+}
+
+<tr class="lanc-row @corLinha" data-busca="@busca">
+    <td class="ps-3 text-nowrap @corData">@Model.Data.ToString("dd MMM")</td>
+    <td>
+        <div class="d-flex align-items-center gap-3">
+            <span class="lanc-icone"><i class="bi @icone"></i></span>
+            <span class="fw-semibold @corData">@Model.Descricao</span>
+            @if (!string.IsNullOrEmpty(Model.Nota))
+            {
+                <i class="bi bi-chat-left-text text-muted small" title="@Model.Nota" data-bs-toggle="tooltip"></i>
+            }
+            @if (!string.IsNullOrEmpty(Model.Anexo))
+            {
+                <a asp-action="Anexo" asp-route-id="@Model.Id" target="_blank" class="text-decoration-none" title="Ver comprovante"><i class="bi bi-paperclip"></i></a>
+            }
+        </div>
+    </td>
+    <td><span class="badge rounded-pill border fw-semibold @badge" style="font-size: .68rem;">@categoria.ToUpper()</span></td>
+    <td>
+        <span class="pay-method border"><i class="bi @iconePagamento"></i>@(string.IsNullOrEmpty(pagamento) ? "—" : pagamento)</span>
+    </td>
+    <td class="text-end fw-bold @(entrada ? "text-success" : "text-dark")">@(entrada ? "+" : "")@Model.Valor.ToString("C2")</td>
+    <td class="text-center text-nowrap">
+        <button type="button" class="btn btn-sm btn-light border rounded-circle" data-bs-toggle="modal" data-bs-target="#editModal-@Model.Id" title="Editar">
+            <i class="bi bi-pencil text-primary"></i>
+        </button>
+        <button type="button" class="btn btn-sm btn-light border rounded-circle" data-bs-toggle="modal" data-bs-target="#deleteModal-@Model.Id" title="Excluir">
+            <i class="bi bi-trash text-danger"></i>
+        </button>
+    </td>
+</tr>

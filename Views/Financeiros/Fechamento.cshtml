@@ -1,0 +1,187 @@
+@using Acoes_Fiis.Services
+@model FechamentoMes
+
+@{
+    var pt = PlanejamentoFinanceiro.PtBr;
+    string visao = ViewBag.VisaoAtual as string ?? "Gabriel";
+    var mesRef = new DateTime(Model.Ano, Model.Mes, 1);
+    var anterior = mesRef.AddMonths(-1);
+    var proximo = mesRef.AddMonths(1);
+    bool podeAvancar = proximo <= new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
+    string nomeMes = pt.TextInfo.ToTitleCase(mesRef.ToString("MMMM 'de' yyyy", pt));
+    ViewData["Title"] = "Fechamento de " + nomeMes;
+
+    bool fechado = proximo <= new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
+    string corSobra = Model.Sobra >= 0 ? "success" : "danger";
+    string corTaxa = Model.TaxaPoupanca >= 20 ? "success" : Model.TaxaPoupanca >= 10 ? "warning" : "danger";
+
+    var destaques = new List<(string Icone, string Cor, string Texto)>();
+
+    if (Model.Entradas <= 0 && Model.Gastos <= 0)
+    {
+        destaques.Add(("bi-inbox", "secondary", "Não há lançamentos neste mês."));
+    }
+    else
+    {
+        if (Model.GuardadoMesAnterior.HasValue)
+        {
+            decimal dif = Model.Guardado - Model.GuardadoMesAnterior.Value;
+            destaques.Add((dif >= 0 ? "bi-arrow-up-circle" : "bi-arrow-down-circle", dif >= 0 ? "success" : "warning",
+                $"Você guardou {Math.Abs(dif).ToString("C2", pt)} {(dif >= 0 ? "a mais" : "a menos")} que no mês anterior."));
+        }
+
+        foreach (var o in Model.Orcamentos.Where(o => o.Percentual >= 100))
+            destaques.Add(("bi-bullseye", "danger", $"{o.Categoria} estourou o teto em {(-o.Restante).ToString("C2", pt)}."));
+
+        foreach (var v in Model.Variacoes.Where(v => v.Acima).Take(3))
+            destaques.Add(("bi-graph-up-arrow", "warning", $"{v.Categoria} ficou {v.Percentual:0}% acima da média dos 3 meses anteriores ({v.Media.ToString("C0", pt)})."));
+
+        foreach (var v in Model.Variacoes.Where(v => v.Media > 0 && v.Atual < v.Media * 0.8m && v.Media - v.Atual >= 50m).Take(2))
+            destaques.Add(("bi-hand-thumbs-up", "success", $"{v.Categoria} ficou abaixo da média: {v.Atual.ToString("C0", pt)} contra {v.Media.ToString("C0", pt)}."));
+
+        if (Model.Investido > 0)
+            destaques.Add(("bi-piggy-bank", "success", $"{Model.Investido.ToString("C2", pt)} foram para investimentos."));
+        else if (Model.Guardado > 0)
+            destaques.Add(("bi-piggy-bank", "info", $"Sobraram {Model.Guardado.ToString("C2", pt)} e nada foi investido: vale aportar."));
+    }
+}
+
+<div class="container mt-4 mb-5">
+
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+        <div>
+            <h3 class="fw-bold mb-0"><i class="bi bi-clipboard-check text-primary me-2"></i>Fechamento de @nomeMes</h3>
+            <small class="text-muted">@Model.Lancamentos lançamento(s)@(fechado ? "" : " · mês ainda em andamento")</small>
+        </div>
+        <div class="d-flex gap-2">
+            <a asp-action="Fechamento" asp-route-visao="@visao" asp-route-mes="@anterior.Month" asp-route-ano="@anterior.Year" class="btn btn-outline-secondary rounded-pill px-3"><i class="bi bi-chevron-left"></i> @pt.DateTimeFormat.GetAbbreviatedMonthName(anterior.Month).TrimEnd('.')</a>
+            @if (podeAvancar)
+            {
+                <a asp-action="Fechamento" asp-route-visao="@visao" asp-route-mes="@proximo.Month" asp-route-ano="@proximo.Year" class="btn btn-outline-secondary rounded-pill px-3">@pt.DateTimeFormat.GetAbbreviatedMonthName(proximo.Month).TrimEnd('.') <i class="bi bi-chevron-right"></i></a>
+            }
+            <a asp-action="Index" asp-route-visao="@visao" asp-route-mes="@Model.Mes" asp-route-ano="@Model.Ano" class="btn btn-primary rounded-pill px-4">Ver lançamentos</a>
+        </div>
+    </div>
+
+    <div class="row g-3 mb-4">
+        <div class="col-6 col-lg-3">
+            <div class="card border-0 shadow-sm p-3 rounded-4 h-100">
+                <small class="text-muted text-uppercase fw-bold" style="font-size: .7rem;">Entradas</small>
+                <div class="fs-4 fw-bold text-success">@Model.Entradas.ToString("C2", pt)</div>
+            </div>
+        </div>
+        <div class="col-6 col-lg-3">
+            <div class="card border-0 shadow-sm p-3 rounded-4 h-100">
+                <small class="text-muted text-uppercase fw-bold" style="font-size: .7rem;">Gastos</small>
+                <div class="fs-4 fw-bold text-danger">@Model.Gastos.ToString("C2", pt)</div>
+                <small class="text-muted">sem aportes em investimento</small>
+            </div>
+        </div>
+        <div class="col-6 col-lg-3">
+            <div class="card border-0 shadow-sm p-3 rounded-4 h-100">
+                <small class="text-muted text-uppercase fw-bold" style="font-size: .7rem;">Investido</small>
+                <div class="fs-4 fw-bold text-primary">@Model.Investido.ToString("C2", pt)</div>
+                <small class="text-muted">sobra em conta @Model.Sobra.ToString("C2", pt)</small>
+            </div>
+        </div>
+        <div class="col-6 col-lg-3">
+            <div class="card border-0 shadow-sm p-3 rounded-4 h-100">
+                <small class="text-muted text-uppercase fw-bold" style="font-size: .7rem;">Taxa de poupança</small>
+                <div class="fs-4 fw-bold text-@corTaxa">@Model.TaxaPoupanca.ToString("0.#", pt)%</div>
+                <small class="text-muted">guardou @Model.Guardado.ToString("C2", pt)</small>
+            </div>
+        </div>
+    </div>
+
+    <div class="row g-3">
+        <div class="col-12 col-lg-6">
+            <div class="card border-0 shadow-sm rounded-4 h-100">
+                <div class="p-3 border-bottom"><h6 class="fw-bold mb-0"><i class="bi bi-lightbulb text-warning me-2"></i>Destaques do mês</h6></div>
+                <div class="list-group list-group-flush">
+                    @foreach (var d in destaques)
+                    {
+                        <div class="list-group-item d-flex align-items-start gap-3 py-3 bg-transparent">
+                            <span class="text-@d.Cor fs-5"><i class="bi @d.Icone"></i></span>
+                            <span class="small">@d.Texto</span>
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+
+        <div class="col-12 col-lg-6">
+            <div class="card border-0 shadow-sm rounded-4 h-100">
+                <div class="p-3 border-bottom"><h6 class="fw-bold mb-0"><i class="bi bi-pie-chart text-primary me-2"></i>Onde foi o dinheiro</h6></div>
+                <div class="p-3">
+                    @if (!Model.TopCategorias.Any())
+                    {
+                        <div class="text-muted small text-center py-3">Sem gastos no mês.</div>
+                    }
+                    @{ decimal totalCat = Model.TopCategorias.Sum(c => c.Value); }
+                    @foreach (var c in Model.TopCategorias)
+                    {
+                        decimal pct = totalCat > 0 ? Math.Round(c.Value / totalCat * 100m, 0) : 0m;
+                        var variacao = Model.Variacoes.FirstOrDefault(v => v.Categoria == c.Key);
+                        <div class="mb-3">
+                            <div class="d-flex justify-content-between small mb-1">
+                                <span class="fw-semibold">@c.Key</span>
+                                <span><strong>@c.Value.ToString("C2", pt)</strong> <span class="text-muted">· @pct.ToString("0")%</span></span>
+                            </div>
+                            <div class="progress" style="height: 6px;">
+                                <div class="progress-bar" style="width: @pct.ToString("0", System.Globalization.CultureInfo.InvariantCulture)%"></div>
+                            </div>
+                            @if (variacao != null && variacao.Media > 0)
+                            {
+                                <small class="text-muted">média dos 3 meses anteriores: @variacao.Media.ToString("C0", pt)</small>
+                            }
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+
+        @if (Model.Orcamentos.Any())
+        {
+            <div class="col-12 col-lg-6">
+                <div class="card border-0 shadow-sm rounded-4 h-100">
+                    <div class="p-3 border-bottom"><h6 class="fw-bold mb-0"><i class="bi bi-bullseye text-primary me-2"></i>Orçamento</h6></div>
+                    <div class="p-3">
+                        @foreach (var o in Model.Orcamentos)
+                        {
+                            <div class="mb-3">
+                                <div class="d-flex justify-content-between small mb-1">
+                                    <span class="fw-semibold">@o.Categoria</span>
+                                    <span class="text-@o.Cor fw-bold">@o.Gasto.ToString("C0", pt) / @o.Limite.ToString("C0", pt) (@o.Percentual.ToString("0")%)</span>
+                                </div>
+                                <div class="progress" style="height: 6px;">
+                                    <div class="progress-bar bg-@o.Cor" style="width: @(Math.Min(100m, o.Percentual).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture))%"></div>
+                                </div>
+                            </div>
+                        }
+                    </div>
+                </div>
+            </div>
+        }
+
+        @if (Model.MaioresGastos.Any())
+        {
+            <div class="col-12 col-lg-6">
+                <div class="card border-0 shadow-sm rounded-4 h-100">
+                    <div class="p-3 border-bottom"><h6 class="fw-bold mb-0"><i class="bi bi-receipt text-danger me-2"></i>Maiores gastos</h6></div>
+                    <div class="list-group list-group-flush">
+                        @foreach (var g in Model.MaioresGastos)
+                        {
+                            <div class="list-group-item d-flex justify-content-between align-items-center bg-transparent">
+                                <div class="lh-sm">
+                                    <div class="small fw-semibold">@g.Descricao</div>
+                                    <small class="text-muted">@g.Data.ToString("dd/MM") · @(g.Categoria ?? "Outros")</small>
+                                </div>
+                                <strong class="small">@g.Valor.ToString("C2", pt)</strong>
+                            </div>
+                        }
+                    </div>
+                </div>
+            </div>
+        }
+    </div>
+</div>
