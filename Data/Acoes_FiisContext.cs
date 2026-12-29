@@ -1,4 +1,4 @@
-﻿using Acoes_Fiis.Models;
+using Acoes_Fiis.Models;
 using Microsoft.EntityFrameworkCore;
 using System;
 using System.Collections.Generic;
@@ -41,5 +41,18 @@ namespace Acoes_Fiis.Data
         public DbSet<Acoes_Fiis.Models.PlanejamentoCompra> PlanejamentoCompras { get; set; }
         public DbSet<Veiculo> Veiculos { get; set; }
         public DbSet<Manutencao> Manutencoes { get; set; }
+        public DbSet<ConsultaMedica> ConsultasMedicas { get; set; } = default!;
+        public DbSet<DocumentoSaude> DocumentosSaude { get; set; } = default!;
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            base.OnModelCreating(modelBuilder);
+
+            modelBuilder.Entity<DocumentoSaude>()
+                .HasOne(d => d.ConsultaMedica)
+                .WithMany(c => c.Documentos)
+                .HasForeignKey(d => d.ConsultaMedicaId)
+                .OnDelete(DeleteBehavior.SetNull);
+        }
     }
 }

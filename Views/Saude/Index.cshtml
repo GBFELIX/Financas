@@ -1,0 +1,1029 @@
+@model Acoes_Fiis.Models.SaudeViewModel
+@using System.Globalization
+
+@{
+    ViewData["Title"] = "Saúde";
+    var pt = CultureInfo.GetCultureInfo("pt-BR");
+    string visaoAtual = Model.VisaoAtual;
+    string nomeVisao = visaoAtual == "Ela" ? "Suely" : visaoAtual == "Casal" ? "Casal" : "Gabriel";
+    string abaAtiva = ViewBag.AbaAtiva as string ?? "futuras";
+    var agora = DateTime.Now;
+
+    string NomeDono(string dono) => dono == "Ela" ? "Suely" : dono;
+    string RotuloTipoDoc(string tipo) => tipo switch
+    {
+        "Prontuario" => "Prontuário",
+        "Receita" => "Receita",
+        "Exame" => "Exame",
+        "Atestado" => "Atestado",
+        _ => tipo
+    };
+    string CorTipoDoc(string tipo) => tipo switch
+    {
+        "Prontuario" => "primary",
+        "Receita" => "success",
+        "Exame" => "info",
+        "Atestado" => "warning",
+        _ => "secondary"
+    };
+    string IconeTipoDoc(string tipo) => tipo switch
+    {
+        "Prontuario" => "bi-file-earmark-medical-fill",
+        "Receita" => "bi-capsule-pill",
+        "Exame" => "bi-clipboard2-pulse-fill",
+        "Atestado" => "bi-file-earmark-check-fill",
+        _ => "bi-file-earmark-text"
+    };
+}
+
+<link rel="stylesheet" href="~/css/carteira-modais.css" asp-append-version="true" />
+<style>
+    .saude-page { --saude-radius: 1rem; }
+    .saude-page .kpi-card {
+        border: 1px solid var(--bs-border-color-translucent);
+        border-radius: var(--saude-radius);
+        background: #fff;
+        transition: transform .15s ease, box-shadow .15s ease;
+    }
+    .saude-page .kpi-card:hover { transform: translateY(-2px); }
+    .saude-page .kpi-icon {
+        width: 40px; height: 40px;
+        display: inline-flex; align-items: center; justify-content: center;
+        border-radius: .75rem; font-size: 1.15rem;
+    }
+    .saude-page .kpi-label { font-size: .7rem; letter-spacing: .06em; text-transform: uppercase; font-weight: 700; color: #6c757d; }
+    .saude-page .kpi-value { font-size: 1.45rem; font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums; }
+    .saude-page .kpi-foot { font-size: .76rem; color: #6c757d; }
+    .saude-page .panel { border: 1px solid var(--bs-border-color-translucent); border-radius: var(--saude-radius); overflow: hidden; background: #fff; }
+    .saude-page .panel-header { padding: .9rem 1.25rem; border-bottom: 1px solid var(--bs-border-color-translucent); }
+    .saude-page .tbl thead th {
+        font-size: .68rem; letter-spacing: .06em; text-transform: uppercase; font-weight: 700;
+        white-space: nowrap; padding: .7rem .75rem;
+    }
+    .saude-page .tbl tbody td { padding: .7rem .75rem; vertical-align: middle; }
+    .saude-page .empty-state { padding: 2.5rem 1rem; color: #94a3b8; text-align: center; }
+    .saude-page .empty-state i { font-size: 2rem; display: block; margin-bottom: .5rem; opacity: .6; }
+    .saude-page .nav-pills .nav-link { font-weight: 600; border-radius: 999px; padding: .5rem 1.1rem; }
+    .saude-page .doc-card {
+        border: 1px solid var(--bs-border-color-translucent);
+        border-radius: .9rem;
+        transition: transform .15s ease, border-color .15s ease;
+    }
+    .saude-page .doc-card:hover { transform: translateY(-2px); border-color: rgba(13, 110, 253, .4); }
+    .saude-page .texto-pre { white-space: pre-line; }
+</style>
+
+<div class="container mt-4 saude-page">
+
+    @* ===== Cabeçalho ===== *@
+    <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4">
+        <div class="d-flex align-items-center gap-3">
+            <div class="kpi-icon bg-danger bg-opacity-10 text-danger">
+                <i class="bi bi-heart-pulse-fill"></i>
+            </div>
+            <div>
+                <h4 class="fw-bold text-dark mb-0">Saúde &amp; Prontuário</h4>
+                <small class="text-muted">Visão: <span class="fw-semibold text-dark">@nomeVisao</span> · consultas, prontuários e receitas</small>
+            </div>
+        </div>
+
+        <div class="d-flex flex-wrap align-items-center gap-2">
+            <button type="button" class="btn btn-outline-success d-inline-flex align-items-center gap-2 rounded-pill px-3 fw-semibold"
+                    onclick="abrirModalDocumentoNovo('Receita')">
+                <i class="bi bi-capsule-pill"></i> Guardar Receita / Prontuário
+            </button>
+            <button type="button" class="btn btn-outline-secondary d-inline-flex align-items-center gap-2 rounded-pill px-3 fw-semibold"
+                    onclick="abrirModalConsultaNova('Realizada')">
+                <i class="bi bi-clock-history"></i> Registrar Última Consulta
+            </button>
+            <button type="button" class="btn btn-primary d-inline-flex align-items-center gap-2 rounded-pill px-3 fw-bold shadow-sm"
+                    onclick="abrirModalConsultaNova('Agendada')">
+                <i class="bi bi-calendar-plus"></i> Agendar Consulta Futura
+            </button>
+        </div>
+    </div>
+
+    @* ===== KPIs ===== *@
+    <div class="row g-3 mb-4">
+        <div class="col-12 col-md-6 col-xl-3">
+            <div class="kpi-card h-100 p-4" style="--accent: #0dcaf0;">
+                <div class="d-flex justify-content-between align-items-start mb-2">
+                    <span class="kpi-label">Próxima Consulta</span>
+                    <span class="kpi-icon bg-info bg-opacity-10 text-info"><i class="bi bi-calendar-event-fill"></i></span>
+                </div>
+                @if (Model.ProximaConsulta != null)
+                {
+                    <div class="kpi-value">@Model.ProximaConsulta.DataHora.ToString("dd/MM/yyyy HH:mm")</div>
+                    <div class="kpi-foot mt-2 text-truncate">
+                        <strong class="text-dark">@Model.ProximaConsulta.Especialidade</strong>
+                        @if (!string.IsNullOrWhiteSpace(Model.ProximaConsulta.Medico))
+                        {
+                            <span> · @Model.ProximaConsulta.Medico</span>
+                        }
+                    </div>
+                }
+                else
+                {
+                    <div class="kpi-value text-muted">—</div>
+                    <div class="kpi-foot mt-2">Nenhuma consulta agendada</div>
+                }
+            </div>
+        </div>
+
+        <div class="col-12 col-md-6 col-xl-3">
+            <div class="kpi-card h-100 p-4" style="--accent: #0d6efd;">
+                <div class="d-flex justify-content-between align-items-start mb-2">
+                    <span class="kpi-label">Consultas Futuras</span>
+                    <span class="kpi-icon bg-primary bg-opacity-10 text-primary"><i class="bi bi-calendar2-week-fill"></i></span>
+                </div>
+                <div class="kpi-value">@Model.ConsultasFuturas.Count</div>
+                <div class="kpi-foot mt-2">
+                    @Model.ConsultasProximos15Dias @(Model.ConsultasProximos15Dias == 1 ? "nos próximos 15 dias" : "nos próximos 15 dias")
+                </div>
+            </div>
+        </div>
+
+        <div class="col-12 col-md-6 col-xl-3">
+            <div class="kpi-card h-100 p-4" style="--accent: #198754;">
+                <div class="d-flex justify-content-between align-items-start mb-2">
+                    <span class="kpi-label">Últimas Consultas</span>
+                    <span class="kpi-icon bg-success bg-opacity-10 text-success"><i class="bi bi-clipboard2-check-fill"></i></span>
+                </div>
+                <div class="kpi-value">@Model.UltimasConsultas.Count(c => c.Status == "Realizada")</div>
+                <div class="kpi-foot mt-2">
+                    @if (Model.UltimasConsultas.FirstOrDefault(c => c.Status == "Realizada") is var ultima && ultima != null)
+                    {
+                        <span>Última: <strong class="text-dark">@ultima.Especialidade</strong> (@ultima.DataHora.ToString("dd/MM/yy"))</span>
+                    }
+                    else
+                    {
+                        <span>Nenhuma consulta no histórico</span>
+                    }
+                </div>
+            </div>
+        </div>
+
+        <div class="col-12 col-md-6 col-xl-3">
+            <div class="kpi-card h-100 p-4" style="--accent: #dc3545;">
+                <div class="d-flex justify-content-between align-items-start mb-2">
+                    <span class="kpi-label">Prontuários &amp; Receitas</span>
+                    <span class="kpi-icon bg-danger bg-opacity-10 text-danger"><i class="bi bi-file-earmark-medical-fill"></i></span>
+                </div>
+                <div class="kpi-value">@Model.Documentos.Count</div>
+                <div class="kpi-foot mt-2 d-flex justify-content-between">
+                    <span>Prontuários <strong class="text-dark">@Model.TotalProntuarios</strong></span>
+                    <span>Receitas <strong class="text-dark">@Model.TotalReceitas</strong></span>
+                    <span>Outros <strong class="text-dark">@Model.TotalOutrosDocumentos</strong></span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    @* ===== Navegação das Abas ===== *@
+    <ul class="nav nav-pills gap-2 mb-3" id="saudeTabs" role="tablist">
+        <li class="nav-item" role="presentation">
+            <button class="nav-link @(abaAtiva == "futuras" ? "active" : "")" id="tab-futuras-btn"
+                    data-bs-toggle="pill" data-bs-target="#tab-futuras" type="button" role="tab">
+                <i class="bi bi-calendar-event me-1"></i> Consultas Futuras
+                <span class="badge text-bg-light text-dark ms-1 rounded-pill">@Model.ConsultasFuturas.Count</span>
+            </button>
+        </li>
+        <li class="nav-item" role="presentation">
+            <button class="nav-link @(abaAtiva == "ultimas" ? "active" : "")" id="tab-ultimas-btn"
+                    data-bs-toggle="pill" data-bs-target="#tab-ultimas" type="button" role="tab">
+                <i class="bi bi-clock-history me-1"></i> Últimas Consultas
+                <span class="badge text-bg-light text-dark ms-1 rounded-pill">@Model.UltimasConsultas.Count</span>
+            </button>
+        </li>
+        <li class="nav-item" role="presentation">
+            <button class="nav-link @(abaAtiva == "documentos" ? "active" : "")" id="tab-documentos-btn"
+                    data-bs-toggle="pill" data-bs-target="#tab-documentos" type="button" role="tab">
+                <i class="bi bi-folder2-open me-1"></i> Prontuários &amp; Receitas
+                <span class="badge text-bg-light text-dark ms-1 rounded-pill">@Model.Documentos.Count</span>
+            </button>
+        </li>
+    </ul>
+
+    <div class="tab-content">
+
+        @* ===== ABA 1: CONSULTAS FUTURAS ===== *@
+        <div class="tab-pane fade @(abaAtiva == "futuras" ? "show active" : "")" id="tab-futuras" role="tabpanel">
+            <div class="panel shadow-sm mb-4">
+                <div class="panel-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+                    <h5 class="mb-0 fw-bold text-dark d-flex align-items-center gap-2">
+                        <i class="bi bi-calendar2-check text-primary"></i> Consultas Agendadas
+                    </h5>
+                    <button type="button" class="btn btn-sm btn-primary rounded-pill px-3"
+                            onclick="abrirModalConsultaNova('Agendada')">
+                        <i class="bi bi-plus-lg me-1"></i> Nova Consulta Futura
+                    </button>
+                </div>
+                <div class="table-responsive">
+                    <table class="table tbl table-hover align-middle mb-0">
+                        <thead>
+                            <tr>
+                                <th>Data / Hora</th>
+                                <th>Especialidade &amp; Médico</th>
+                                <th>Local / Motivo</th>
+                                @if (visaoAtual == "Casal")
+                                {
+                                    <th>Pessoa</th>
+                                }
+                                <th class="text-end">Valor Est.</th>
+                                <th class="text-center">Prazo</th>
+                                <th class="text-center">Ações</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @if (!Model.ConsultasFuturas.Any())
+                            {
+                                <tr>
+                                    <td colspan="@(visaoAtual == "Casal" ? 7 : 6)">
+                                        <div class="empty-state">
+                                            <i class="bi bi-calendar-x"></i>
+                                            Nenhuma consulta futura agendada. Clique em <strong>Agendar Consulta Futura</strong> para adicionar.
+                                        </div>
+                                    </td>
+                                </tr>
+                            }
+                            @foreach (var c in Model.ConsultasFuturas)
+                            {
+                                var diasRestantes = (c.DataHora.Date - agora.Date).Days;
+                                string badgePrazo = diasRestantes < 0
+                                    ? "text-bg-danger"
+                                    : diasRestantes == 0
+                                        ? "text-bg-warning"
+                                        : diasRestantes <= 7
+                                            ? "text-bg-info"
+                                            : "text-bg-secondary";
+                                string textoPrazo = diasRestantes < 0
+                                    ? $"Passou há {Math.Abs(diasRestantes)}d"
+                                    : diasRestantes == 0
+                                        ? "Hoje"
+                                        : diasRestantes == 1
+                                            ? "Amanhã"
+                                            : $"Em {diasRestantes} dias";
+
+                                <tr>
+                                    <td class="text-nowrap">
+                                        <div class="fw-bold">@c.DataHora.ToString("dd/MM/yyyy")</div>
+                                        <small class="text-muted"><i class="bi bi-clock me-1"></i>@c.DataHora.ToString("HH:mm")</small>
+                                    </td>
+                                    <td>
+                                        <div class="fw-bold text-primary">@c.Especialidade</div>
+                                        <small class="text-muted">@(string.IsNullOrWhiteSpace(c.Medico) ? "Médico não informado" : c.Medico)</small>
+                                    </td>
+                                    <td>
+                                        @if (!string.IsNullOrWhiteSpace(c.Local))
+                                        {
+                                            <div class="small"><i class="bi bi-geo-alt me-1 text-muted"></i>@c.Local</div>
+                                        }
+                                        @if (!string.IsNullOrWhiteSpace(c.Motivo))
+                                        {
+                                            <small class="text-muted d-block">@c.Motivo</small>
+                                        }
+                                        @if (c.Documentos.Any())
+                                        {
+                                            <span class="badge text-bg-light border mt-1">
+                                                <i class="bi bi-paperclip me-1"></i>@c.Documentos.Count @(c.Documentos.Count == 1 ? "anexo" : "anexos")
+                                            </span>
+                                        }
+                                    </td>
+                                    @if (visaoAtual == "Casal")
+                                    {
+                                        <td><span class="badge text-bg-secondary">@NomeDono(c.Dono)</span></td>
+                                    }
+                                    <td class="text-end text-nowrap">
+                                        @(c.Valor.HasValue ? c.Valor.Value.ToString("C2", pt) : "-")
+                                    </td>
+                                    <td class="text-center">
+                                        <span class="badge rounded-pill @badgePrazo">@textoPrazo</span>
+                                    </td>
+                                    <td class="text-center text-nowrap">
+                                        <div class="btn-group btn-group-sm" role="group">
+                                            <button type="button" class="btn btn-outline-success" title="Marcar como realizada"
+                                                    data-id="@c.Id"
+                                                    data-especialidade="@c.Especialidade"
+                                                    data-diagnostico="@(c.Diagnostico ?? "")"
+                                                    data-observacoes="@(c.Observacoes ?? "")"
+                                                    data-valor="@(c.Valor?.ToString("F2", pt) ?? "")"
+                                                    onclick="abrirModalConcluir(this)">
+                                                <i class="bi bi-check-lg"></i>
+                                            </button>
+                                            <button type="button" class="btn btn-outline-info" title="Anexar prontuário ou receita"
+                                                    onclick="abrirModalDocumentoParaConsulta(@c.Id, '@Html.Raw((c.Especialidade ?? "").Replace("'", "\\'"))', '@Html.Raw((c.Medico ?? "").Replace("'", "\\'"))', '@c.DataHora.ToString("yyyy-MM-dd")', '@c.Dono')">
+                                                <i class="bi bi-paperclip"></i>
+                                            </button>
+                                            <button type="button" class="btn btn-outline-secondary" title="Editar consulta"
+                                                    data-id="@c.Id"
+                                                    data-especialidade="@c.Especialidade"
+                                                    data-medico="@(c.Medico ?? "")"
+                                                    data-local="@(c.Local ?? "")"
+                                                    data-datahora="@c.DataHora.ToString("yyyy-MM-ddTHH:mm")"
+                                                    data-status="@c.Status"
+                                                    data-motivo="@(c.Motivo ?? "")"
+                                                    data-diagnostico="@(c.Diagnostico ?? "")"
+                                                    data-observacoes="@(c.Observacoes ?? "")"
+                                                    data-valor="@(c.Valor?.ToString("F2", pt) ?? "")"
+                                                    data-dono="@c.Dono"
+                                                    onclick="abrirModalEditarConsulta(this)">
+                                                <i class="bi bi-pencil-square"></i>
+                                            </button>
+                                            <form asp-action="ExcluirConsulta" method="post" class="d-inline"
+                                                  onsubmit="return confirm('Excluir esta consulta agendada?');">
+                                                @Html.AntiForgeryToken()
+                                                <input type="hidden" name="id" value="@c.Id" />
+                                                <input type="hidden" name="visao" value="@visaoAtual" />
+                                                <button type="submit" class="btn btn-outline-danger btn-sm" title="Excluir">
+                                                    <i class="bi bi-trash"></i>
+                                                </button>
+                                            </form>
+                                        </div>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        @* ===== ABA 2: ÚLTIMAS CONSULTAS ===== *@
+        <div class="tab-pane fade @(abaAtiva == "ultimas" ? "show active" : "")" id="tab-ultimas" role="tabpanel">
+            <div class="panel shadow-sm mb-4">
+                <div class="panel-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+                    <h5 class="mb-0 fw-bold text-dark d-flex align-items-center gap-2">
+                        <i class="bi bi-clock-history text-success"></i> Histórico de Últimas Consultas
+                    </h5>
+                    <div class="d-flex flex-wrap align-items-center gap-2">
+                        <input type="text" id="filtroUltimasConsultas" class="form-control form-control-sm"
+                               style="width: 240px;" placeholder="Filtrar especialidade, médico..."
+                               oninput="filtrarTabelaConsultas()" />
+                        <button type="button" class="btn btn-sm btn-success rounded-pill px-3"
+                                onclick="abrirModalConsultaNova('Realizada')">
+                            <i class="bi bi-plus-lg me-1"></i> Registrar Consulta
+                        </button>
+                    </div>
+                </div>
+                <div class="table-responsive">
+                    <table class="table tbl table-hover align-middle mb-0" id="tabelaUltimasConsultas">
+                        <thead>
+                            <tr>
+                                <th>Data</th>
+                                <th>Especialidade &amp; Médico</th>
+                                <th>Resumo / Diagnóstico</th>
+                                <th>Prontuários / Receitas</th>
+                                @if (visaoAtual == "Casal")
+                                {
+                                    <th>Pessoa</th>
+                                }
+                                <th class="text-end">Valor</th>
+                                <th class="text-center">Ações</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @if (!Model.UltimasConsultas.Any())
+                            {
+                                <tr>
+                                    <td colspan="@(visaoAtual == "Casal" ? 7 : 6)">
+                                        <div class="empty-state">
+                                            <i class="bi bi-journal-medical"></i>
+                                            Nenhuma consulta anterior registrada ainda. Clique em <strong>Registrar Consulta</strong> para guardar o histórico.
+                                        </div>
+                                    </td>
+                                </tr>
+                            }
+                            @foreach (var c in Model.UltimasConsultas)
+                            {
+                                var textoBusca = $"{c.Especialidade} {c.Medico} {c.Local} {c.Motivo} {c.Diagnostico} {c.Observacoes}".ToLowerInvariant();
+                                <tr data-search="@textoBusca">
+                                    <td class="text-nowrap">
+                                        <div class="fw-bold">@c.DataHora.ToString("dd/MM/yyyy")</div>
+                                        <small class="text-muted">@c.DataHora.ToString("HH:mm")</small>
+                                        @if (c.Status == "Cancelada")
+                                        {
+                                            <div><span class="badge text-bg-secondary mt-1">Cancelada</span></div>
+                                        }
+                                    </td>
+                                    <td>
+                                        <div class="fw-bold text-primary">@c.Especialidade</div>
+                                        <small class="text-muted d-block">@(string.IsNullOrWhiteSpace(c.Medico) ? "Médico não informado" : c.Medico)</small>
+                                        @if (!string.IsNullOrWhiteSpace(c.Local))
+                                        {
+                                            <small class="text-muted"><i class="bi bi-geo-alt me-1"></i>@c.Local</small>
+                                        }
+                                    </td>
+                                    <td style="max-width: 340px;">
+                                        @if (!string.IsNullOrWhiteSpace(c.Motivo))
+                                        {
+                                            <div class="small"><span class="text-muted">Motivo:</span> @c.Motivo</div>
+                                        }
+                                        @if (!string.IsNullOrWhiteSpace(c.Diagnostico))
+                                        {
+                                            <div class="small fw-semibold texto-pre">@c.Diagnostico</div>
+                                        }
+                                        @if (!string.IsNullOrWhiteSpace(c.Observacoes))
+                                        {
+                                            <div class="small text-muted texto-pre mt-1">@c.Observacoes</div>
+                                        }
+                                        @if (string.IsNullOrWhiteSpace(c.Motivo) && string.IsNullOrWhiteSpace(c.Diagnostico) && string.IsNullOrWhiteSpace(c.Observacoes))
+                                        {
+                                            <span class="text-muted small">—</span>
+                                        }
+                                    </td>
+                                    <td>
+                                        @if (c.Documentos.Any())
+                                        {
+                                            <div class="d-flex flex-column gap-1">
+                                                @foreach (var doc in c.Documentos.OrderByDescending(d => d.DataDocumento))
+                                                {
+                                                    <div class="d-flex align-items-center gap-1 small">
+                                                        <span class="badge text-bg-@CorTipoDoc(doc.Tipo)">@RotuloTipoDoc(doc.Tipo)</span>
+                                                        @if (!string.IsNullOrWhiteSpace(doc.PathArquivo))
+                                                        {
+                                                            <a asp-action="AbrirDocumento" asp-route-id="@doc.Id" target="_blank" rel="noopener noreferrer"
+                                                               class="text-decoration-none text-truncate" style="max-width: 160px;" title="Abrir @doc.Titulo">
+                                                                @doc.Titulo <i class="bi bi-box-arrow-up-right ms-1"></i>
+                                                            </a>
+                                                        }
+                                                        else
+                                                        {
+                                                            <span class="text-truncate" style="max-width: 160px;">@doc.Titulo</span>
+                                                        }
+                                                    </div>
+                                                }
+                                            </div>
+                                        }
+                                        else
+                                        {
+                                            <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill py-0 px-2 small"
+                                                    onclick="abrirModalDocumentoParaConsulta(@c.Id, '@Html.Raw((c.Especialidade ?? "").Replace("'", "\\'"))', '@Html.Raw((c.Medico ?? "").Replace("'", "\\'"))', '@c.DataHora.ToString("yyyy-MM-dd")', '@c.Dono')">
+                                                <i class="bi bi-paperclip me-1"></i>Anexar
+                                            </button>
+                                        }
+                                    </td>
+                                    @if (visaoAtual == "Casal")
+                                    {
+                                        <td><span class="badge text-bg-secondary">@NomeDono(c.Dono)</span></td>
+                                    }
+                                    <td class="text-end text-nowrap">
+                                        @(c.Valor.HasValue ? c.Valor.Value.ToString("C2", pt) : "-")
+                                    </td>
+                                    <td class="text-center text-nowrap">
+                                        <div class="btn-group btn-group-sm" role="group">
+                                            <button type="button" class="btn btn-outline-info" title="Anexar prontuário ou receita"
+                                                    onclick="abrirModalDocumentoParaConsulta(@c.Id, '@Html.Raw((c.Especialidade ?? "").Replace("'", "\\'"))', '@Html.Raw((c.Medico ?? "").Replace("'", "\\'"))', '@c.DataHora.ToString("yyyy-MM-dd")', '@c.Dono')">
+                                                <i class="bi bi-paperclip"></i>
+                                            </button>
+                                            <button type="button" class="btn btn-outline-secondary" title="Editar consulta"
+                                                    data-id="@c.Id"
+                                                    data-especialidade="@c.Especialidade"
+                                                    data-medico="@(c.Medico ?? "")"
+                                                    data-local="@(c.Local ?? "")"
+                                                    data-datahora="@c.DataHora.ToString("yyyy-MM-ddTHH:mm")"
+                                                    data-status="@c.Status"
+                                                    data-motivo="@(c.Motivo ?? "")"
+                                                    data-diagnostico="@(c.Diagnostico ?? "")"
+                                                    data-observacoes="@(c.Observacoes ?? "")"
+                                                    data-valor="@(c.Valor?.ToString("F2", pt) ?? "")"
+                                                    data-dono="@c.Dono"
+                                                    onclick="abrirModalEditarConsulta(this)">
+                                                <i class="bi bi-pencil-square"></i>
+                                            </button>
+                                            <form asp-action="ExcluirConsulta" method="post" class="d-inline"
+                                                  onsubmit="return confirm('Excluir esta consulta do histórico? Os prontuários/receitas vinculados serão mantidos.');">
+                                                @Html.AntiForgeryToken()
+                                                <input type="hidden" name="id" value="@c.Id" />
+                                                <input type="hidden" name="visao" value="@visaoAtual" />
+                                                <button type="submit" class="btn btn-outline-danger btn-sm" title="Excluir">
+                                                    <i class="bi bi-trash"></i>
+                                                </button>
+                                            </form>
+                                        </div>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        @* ===== ABA 3: PRONTUÁRIOS & RECEITAS ===== *@
+        <div class="tab-pane fade @(abaAtiva == "documentos" ? "show active" : "")" id="tab-documentos" role="tabpanel">
+            <div class="panel shadow-sm mb-4">
+                <div class="panel-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+                    <div class="d-flex flex-wrap align-items-center gap-2">
+                        <h5 class="mb-0 fw-bold text-dark me-2">
+                            <i class="bi bi-file-earmark-medical text-danger me-1"></i> Prontuários &amp; Receitas
+                        </h5>
+                        <div class="btn-group btn-group-sm" role="group" aria-label="Filtrar tipo de documento">
+                            <button type="button" class="btn btn-outline-primary active" onclick="filtrarDocsTipo('TODOS', this)">Todos</button>
+                            <button type="button" class="btn btn-outline-primary" onclick="filtrarDocsTipo('Prontuario', this)">Prontuários</button>
+                            <button type="button" class="btn btn-outline-success" onclick="filtrarDocsTipo('Receita', this)">Receitas</button>
+                            <button type="button" class="btn btn-outline-info" onclick="filtrarDocsTipo('Exame', this)">Exames</button>
+                            <button type="button" class="btn btn-outline-warning" onclick="filtrarDocsTipo('Atestado', this)">Atestados</button>
+                        </div>
+                    </div>
+
+                    <div class="d-flex flex-wrap align-items-center gap-2">
+                        <input type="text" id="filtroDocumentosTexto" class="form-control form-control-sm"
+                               style="width: 220px;" placeholder="Buscar título, remédio, médico..."
+                               oninput="aplicarFiltroDocs()" />
+                        <button type="button" class="btn btn-sm btn-primary rounded-pill px-3"
+                                onclick="abrirModalDocumentoNovo('Prontuario')">
+                            <i class="bi bi-plus-lg me-1"></i> Prontuário
+                        </button>
+                        <button type="button" class="btn btn-sm btn-success rounded-pill px-3"
+                                onclick="abrirModalDocumentoNovo('Receita')">
+                            <i class="bi bi-plus-lg me-1"></i> Receita
+                        </button>
+                    </div>
+                </div>
+
+                <div class="p-3">
+                    @if (!Model.Documentos.Any())
+                    {
+                        <div class="empty-state">
+                            <i class="bi bi-folder2-open"></i>
+                            Nenhum prontuário ou receita guardado ainda. Você pode anexar PDFs, fotos de receitas ou registrar anotações diretamente.
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="row g-3" id="listaDocumentosSaude">
+                            @foreach (var doc in Model.Documentos)
+                            {
+                                var buscaDoc = $"{doc.Titulo} {doc.Tipo} {doc.Medico} {doc.Especialidade} {doc.Descricao} {doc.ConsultaMedica?.Especialidade}".ToLowerInvariant();
+                                <div class="col-12 col-md-6 col-xl-4 item-doc-saude" data-tipo="@doc.Tipo" data-search="@buscaDoc">
+                                    <div class="doc-card h-100 p-3 d-flex flex-column justify-content-between bg-light">
+                                        <div>
+                                            <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+                                                <span class="badge rounded-pill text-bg-@CorTipoDoc(doc.Tipo)">
+                                                    <i class="bi @IconeTipoDoc(doc.Tipo) me-1"></i>@RotuloTipoDoc(doc.Tipo)
+                                                </span>
+                                                <small class="text-muted text-nowrap">@doc.DataDocumento.ToString("dd/MM/yyyy")</small>
+                                            </div>
+
+                                            <h6 class="fw-bold text-dark mb-1">@doc.Titulo</h6>
+
+                                            <div class="small text-muted mb-2">
+                                                @if (!string.IsNullOrWhiteSpace(doc.Especialidade))
+                                                {
+                                                    <span class="me-2"><i class="bi bi-tag me-1"></i>@doc.Especialidade</span>
+                                                }
+                                                @if (!string.IsNullOrWhiteSpace(doc.Medico))
+                                                {
+                                                    <span><i class="bi bi-person-badge me-1"></i>@doc.Medico</span>
+                                                }
+                                                @if (visaoAtual == "Casal")
+                                                {
+                                                    <span class="badge text-bg-secondary ms-1">@NomeDono(doc.Dono)</span>
+                                                }
+                                            </div>
+
+                                            @if (doc.ConsultaMedica != null)
+                                            {
+                                                <div class="small text-info mb-2">
+                                                    <i class="bi bi-link-45deg"></i>
+                                                    Consulta: @doc.ConsultaMedica.Especialidade (@doc.ConsultaMedica.DataHora.ToString("dd/MM/yyyy"))
+                                                </div>
+                                            }
+
+                                            @if (!string.IsNullOrWhiteSpace(doc.Descricao))
+                                            {
+                                                <p class="small text-muted mb-2 texto-pre" style="max-height: 110px; overflow-y: auto;">@doc.Descricao</p>
+                                            }
+                                        </div>
+
+                                        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 pt-2 border-top mt-2">
+                                            <div>
+                                                @if (!string.IsNullOrWhiteSpace(doc.PathArquivo))
+                                                {
+                                                    <a asp-action="AbrirDocumento" asp-route-id="@doc.Id" target="_blank" rel="noopener noreferrer"
+                                                       class="btn btn-sm btn-outline-primary rounded-pill px-2 py-1">
+                                                        <i class="bi bi-eye me-1"></i>Abrir
+                                                    </a>
+                                                    <a asp-action="AbrirDocumento" asp-route-id="@doc.Id" asp-route-download="true"
+                                                       class="btn btn-sm btn-outline-secondary rounded-pill px-2 py-1" title="Baixar arquivo">
+                                                        <i class="bi bi-download"></i>
+                                                    </a>
+                                                }
+                                                else
+                                                {
+                                                    <span class="small text-muted"><i class="bi bi-card-text me-1"></i>Apenas texto</span>
+                                                }
+                                            </div>
+
+                                            <div class="d-flex gap-1">
+                                                <button type="button" class="btn btn-sm btn-outline-secondary" title="Editar documento"
+                                                        data-id="@doc.Id"
+                                                        data-tipo="@doc.Tipo"
+                                                        data-titulo="@doc.Titulo"
+                                                        data-data="@doc.DataDocumento.ToString("yyyy-MM-dd")"
+                                                        data-medico="@(doc.Medico ?? "")"
+                                                        data-especialidade="@(doc.Especialidade ?? "")"
+                                                        data-descricao="@(doc.Descricao ?? "")"
+                                                        data-consultaid="@(doc.ConsultaMedicaId?.ToString() ?? "")"
+                                                        data-dono="@doc.Dono"
+                                                        data-arquivo="@(doc.NomeArquivoOriginal ?? "")"
+                                                        onclick="abrirModalEditarDocumento(this)">
+                                                    <i class="bi bi-pencil-square"></i>
+                                                </button>
+                                                <form asp-action="ExcluirDocumento" method="post" class="d-inline"
+                                                      onsubmit="return confirm('Excluir este documento permanentemente?');">
+                                                    @Html.AntiForgeryToken()
+                                                    <input type="hidden" name="id" value="@doc.Id" />
+                                                    <input type="hidden" name="visao" value="@visaoAtual" />
+                                                    <button type="submit" class="btn btn-sm btn-outline-danger" title="Excluir">
+                                                        <i class="bi bi-trash"></i>
+                                                    </button>
+                                                </form>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            }
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+@* ===== MODAL: CRIAR / EDITAR CONSULTA ===== *@
+<div class="modal fade" id="modalConsulta" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content border-0 shadow-lg rounded-4">
+            <div class="modal-header bg-dark text-white border-0 py-3">
+                <h5 class="modal-title fw-bold mb-0" id="modalConsultaTitulo">
+                    <i class="bi bi-calendar-plus text-info me-2"></i>Nova Consulta
+                </h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Fechar"></button>
+            </div>
+            <form asp-action="SalvarConsulta" method="post">
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="id" id="consultaId" value="" />
+                <input type="hidden" name="visao" value="@visaoAtual" />
+
+                <div class="modal-body p-4">
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-5">
+                            <label class="form-label" for="consultaEspecialidade">Especialidade *</label>
+                            <input type="text" name="especialidade" id="consultaEspecialidade" class="form-control"
+                                   placeholder="Ex.: Cardiologista, Clínico Geral, Dentista" required maxlength="100" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label" for="consultaMedico">Médico / Profissional</label>
+                            <input type="text" name="medico" id="consultaMedico" class="form-control"
+                                   placeholder="Ex.: Dr. João Silva" maxlength="120" />
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label" for="consultaStatus">Status</label>
+                            <select name="status" id="consultaStatus" class="form-select">
+                                <option value="Agendada">Agendada (Futura)</option>
+                                <option value="Realizada">Realizada (Histórico)</option>
+                                <option value="Cancelada">Cancelada</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-4">
+                            <label class="form-label" for="consultaDataHora">Data e Hora *</label>
+                            <input type="datetime-local" name="dataHora" id="consultaDataHora" class="form-control" required />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label" for="consultaLocal">Clínica / Hospital / Local</label>
+                            <input type="text" name="local" id="consultaLocal" class="form-control"
+                                   placeholder="Ex.: Hospital Albert Einstein / Telemedicina" maxlength="150" />
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label" for="consultaValor">Valor (R$)</label>
+                            <input type="text" name="valor" id="consultaValor" class="form-control"
+                                   placeholder="0,00" inputmode="decimal" />
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label" for="consultaDono">Pessoa</label>
+                            <select name="dono" id="consultaDono" class="form-select">
+                                <option value="Gabriel">Gabriel</option>
+                                <option value="Ela">Suely</option>
+                                <option value="Casal">Casal</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label" for="consultaMotivo">Motivo / Queixa</label>
+                        <input type="text" name="motivo" id="consultaMotivo" class="form-control"
+                               placeholder="Ex.: Check-up anual, retorno com exames..." maxlength="250" />
+                    </div>
+
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <label class="form-label" for="consultaDiagnostico">Diagnóstico / Resumo Médico</label>
+                            <textarea name="diagnostico" id="consultaDiagnostico" class="form-control" rows="3"
+                                      placeholder="Conclusão do médico, exames alterados..." maxlength="1000"></textarea>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label" for="consultaObservacoes">Observações / Orientações / Retorno</label>
+                            <textarea name="observacoes" id="consultaObservacoes" class="form-control" rows="3"
+                                      placeholder="Ex.: Retornar em 6 meses, levar jejum..." maxlength="1000"></textarea>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="modal-footer bg-light border-top-0 p-3">
+                    <button type="button" class="btn btn-secondary rounded-pill px-3" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="submit" class="btn btn-primary rounded-pill px-4 fw-bold">
+                        <i class="bi bi-save me-1"></i>Salvar Consulta
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+@* ===== MODAL: CONCLUIR CONSULTA FUTURA ===== *@
+<div class="modal fade" id="modalConcluirConsulta" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-0 shadow-lg rounded-4">
+            <div class="modal-header bg-success text-white border-0 py-3">
+                <h5 class="modal-title fw-bold mb-0">
+                    <i class="bi bi-check-circle-fill me-2"></i>Concluir Consulta — <span id="concluirEspecialidade"></span>
+                </h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Fechar"></button>
+            </div>
+            <form asp-action="ConcluirConsulta" method="post">
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="id" id="concluirConsultaId" />
+                <input type="hidden" name="visao" value="@visaoAtual" />
+
+                <div class="modal-body p-4">
+                    <div class="mb-3">
+                        <label class="form-label" for="concluirDiagnostico">Resumo / Diagnóstico</label>
+                        <textarea name="diagnostico" id="concluirDiagnostico" class="form-control" rows="3"
+                                  placeholder="O que o médico falou / avaliou na consulta?"></textarea>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label" for="concluirObservacoes">Orientações / Próximos passos</label>
+                        <textarea name="observacoes" id="concluirObservacoes" class="form-control" rows="2"
+                                  placeholder="Exames solicitados, medicamentos, retorno..."></textarea>
+                    </div>
+                    <div class="mb-0">
+                        <label class="form-label" for="concluirValor">Valor pago (R$)</label>
+                        <input type="text" name="valor" id="concluirValor" class="form-control" placeholder="0,00" inputmode="decimal" />
+                    </div>
+                </div>
+
+                <div class="modal-footer bg-light border-top-0 p-3">
+                    <button type="button" class="btn btn-secondary rounded-pill px-3" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="submit" class="btn btn-success rounded-pill px-4 fw-bold">
+                        <i class="bi bi-check2-circle me-1"></i>Marcar como Realizada
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+@* ===== MODAL: GUARDAR PRONTUÁRIO / RECEITA ===== *@
+<div class="modal fade" id="modalDocumentoSaude" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content border-0 shadow-lg rounded-4">
+            <div class="modal-header bg-dark text-white border-0 py-3">
+                <h5 class="modal-title fw-bold mb-0" id="modalDocTituloHeader">
+                    <i class="bi bi-file-earmark-medical-fill text-success me-2"></i>Guardar Prontuário / Receita
+                </h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Fechar"></button>
+            </div>
+            <form asp-action="SalvarDocumento" method="post" enctype="multipart/form-data">
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="id" id="docId" value="" />
+                <input type="hidden" name="visao" value="@visaoAtual" />
+
+                <div class="modal-body p-4">
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-4">
+                            <label class="form-label" for="docTipo">Tipo *</label>
+                            <select name="tipo" id="docTipo" class="form-select">
+                                <option value="Prontuario">Prontuário</option>
+                                <option value="Receita">Receita Médica</option>
+                                <option value="Exame">Exame / Laudo</option>
+                                <option value="Atestado">Atestado</option>
+                            </select>
+                        </div>
+                        <div class="col-md-5">
+                            <label class="form-label" for="docTitulo">Título *</label>
+                            <input type="text" name="titulo" id="docTitulo" class="form-control"
+                                   placeholder="Ex.: Receita Losartana 50mg / Prontuário Cardio" required maxlength="150" />
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label" for="docData">Data *</label>
+                            <input type="date" name="dataDocumento" id="docData" class="form-control" required />
+                        </div>
+                    </div>
+
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-4">
+                            <label class="form-label" for="docEspecialidade">Especialidade</label>
+                            <input type="text" name="especialidade" id="docEspecialidade" class="form-control"
+                                   placeholder="Ex.: Cardiologia" maxlength="100" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label" for="docMedico">Médico</label>
+                            <input type="text" name="medico" id="docMedico" class="form-control"
+                                   placeholder="Ex.: Dra. Maria" maxlength="120" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label" for="docDono">Pessoa</label>
+                            <select name="dono" id="docDono" class="form-select">
+                                <option value="Gabriel">Gabriel</option>
+                                <option value="Ela">Suely</option>
+                                <option value="Casal">Casal</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label" for="docConsultaId">Vincular a uma consulta (opcional)</label>
+                        <select name="consultaMedicaId" id="docConsultaId" class="form-select">
+                            <option value="">— Sem vínculo com consulta —</option>
+                            @foreach (var c in Model.TodasConsultas)
+                            {
+                                <option value="@c.Id">
+                                    @c.DataHora.ToString("dd/MM/yyyy") — @c.Especialidade@(string.IsNullOrWhiteSpace(c.Medico) ? "" : $" ({c.Medico})") [@c.Status]
+                                </option>
+                            }
+                        </select>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label" for="docDescricao">Anotações / Posologia / Conteúdo do Prontuário ou Receita</label>
+                        <textarea name="descricao" id="docDescricao" class="form-control" rows="4"
+                                  placeholder="Anote medicamentos, doses, horários, resultados ou resumo do prontuário..." maxlength="2000"></textarea>
+                    </div>
+
+                    <div class="mb-0">
+                        <label class="form-label" for="docArquivo">Anexar arquivo (PDF, PNG, JPG ou WEBP — máx. 15 MB)</label>
+                        <input type="file" name="arquivo" id="docArquivo" class="form-control"
+                               accept=".pdf,.png,.jpg,.jpeg,.webp" />
+                        <div class="form-text d-none" id="docArquivoAtualHint"></div>
+                    </div>
+                </div>
+
+                <div class="modal-footer bg-light border-top-0 p-3">
+                    <button type="button" class="btn btn-secondary rounded-pill px-3" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="submit" class="btn btn-success rounded-pill px-4 fw-bold">
+                        <i class="bi bi-save me-1"></i>Guardar Documento
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<script>
+    const saudeVisaoPadrao = '@visaoAtual';
+    let docTipoFiltroAtual = 'TODOS';
+
+    function formatarAgoraLocalInput() {
+        const d = new Date();
+        const pad = n => String(n).padStart(2, '0');
+        return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    }
+
+    function formatarHojeInput() {
+        const d = new Date();
+        const pad = n => String(n).padStart(2, '0');
+        return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    }
+
+    function abrirModalConsultaNova(statusInicial) {
+        document.getElementById('consultaId').value = '';
+        document.getElementById('consultaEspecialidade').value = '';
+        document.getElementById('consultaMedico').value = '';
+        document.getElementById('consultaLocal').value = '';
+        document.getElementById('consultaDataHora').value = formatarAgoraLocalInput();
+        document.getElementById('consultaStatus').value = statusInicial || 'Agendada';
+        document.getElementById('consultaMotivo').value = '';
+        document.getElementById('consultaDiagnostico').value = '';
+        document.getElementById('consultaObservacoes').value = '';
+        document.getElementById('consultaValor').value = '';
+        document.getElementById('consultaDono').value = saudeVisaoPadrao;
+        document.getElementById('modalConsultaTitulo').innerHTML = statusInicial === 'Realizada'
+            ? '<i class="bi bi-clock-history text-success me-2"></i>Registrar Última Consulta'
+            : '<i class="bi bi-calendar-plus text-info me-2"></i>Agendar Consulta Futura';
+
+        bootstrap.Modal.getOrCreateInstance(document.getElementById('modalConsulta')).show();
+    }
+
+    function abrirModalEditarConsulta(btn) {
+        document.getElementById('consultaId').value = btn.dataset.id || '';
+        document.getElementById('consultaEspecialidade').value = btn.dataset.especialidade || '';
+        document.getElementById('consultaMedico').value = btn.dataset.medico || '';
+        document.getElementById('consultaLocal').value = btn.dataset.local || '';
+        document.getElementById('consultaDataHora').value = btn.dataset.datahora || formatarAgoraLocalInput();
+        document.getElementById('consultaStatus').value = btn.dataset.status || 'Agendada';
+        document.getElementById('consultaMotivo').value = btn.dataset.motivo || '';
+        document.getElementById('consultaDiagnostico').value = btn.dataset.diagnostico || '';
+        document.getElementById('consultaObservacoes').value = btn.dataset.observacoes || '';
+        document.getElementById('consultaValor').value = btn.dataset.valor || '';
+        document.getElementById('consultaDono').value = btn.dataset.dono || saudeVisaoPadrao;
+        document.getElementById('modalConsultaTitulo').innerHTML = '<i class="bi bi-pencil-square text-warning me-2"></i>Editar Consulta';
+
+        bootstrap.Modal.getOrCreateInstance(document.getElementById('modalConsulta')).show();
+    }
+
+    function abrirModalConcluir(btn) {
+        document.getElementById('concluirConsultaId').value = btn.dataset.id || '';
+        document.getElementById('concluirEspecialidade').textContent = btn.dataset.especialidade || '';
+        document.getElementById('concluirDiagnostico').value = btn.dataset.diagnostico || '';
+        document.getElementById('concluirObservacoes').value = btn.dataset.observacoes || '';
+        document.getElementById('concluirValor').value = btn.dataset.valor || '';
+
+        bootstrap.Modal.getOrCreateInstance(document.getElementById('modalConcluirConsulta')).show();
+    }
+
+    function abrirModalDocumentoNovo(tipoPadrao) {
+        document.getElementById('docId').value = '';
+        document.getElementById('docTipo').value = tipoPadrao || 'Prontuario';
+        document.getElementById('docTitulo').value = '';
+        document.getElementById('docData').value = formatarHojeInput();
+        document.getElementById('docEspecialidade').value = '';
+        document.getElementById('docMedico').value = '';
+        document.getElementById('docDescricao').value = '';
+        document.getElementById('docConsultaId').value = '';
+        document.getElementById('docDono').value = saudeVisaoPadrao;
+        document.getElementById('docArquivo').value = '';
+        const hint = document.getElementById('docArquivoAtualHint');
+        hint.textContent = '';
+        hint.classList.add('d-none');
+        document.getElementById('modalDocTituloHeader').innerHTML = '<i class="bi bi-file-earmark-medical-fill text-success me-2"></i>Guardar Prontuário / Receita';
+
+        bootstrap.Modal.getOrCreateInstance(document.getElementById('modalDocumentoSaude')).show();
+    }
+
+    function abrirModalDocumentoParaConsulta(consultaId, especialidade, medico, dataIso, dono) {
+        abrirModalDocumentoNovo('Receita');
+        document.getElementById('docConsultaId').value = String(consultaId || '');
+        document.getElementById('docEspecialidade').value = especialidade || '';
+        document.getElementById('docMedico').value = medico || '';
+        if (dataIso) document.getElementById('docData').value = dataIso;
+        if (dono) document.getElementById('docDono').value = dono;
+    }
+
+    function abrirModalEditarDocumento(btn) {
+        document.getElementById('docId').value = btn.dataset.id || '';
+        document.getElementById('docTipo').value = btn.dataset.tipo || 'Prontuario';
+        document.getElementById('docTitulo').value = btn.dataset.titulo || '';
+        document.getElementById('docData').value = btn.dataset.data || formatarHojeInput();
+        document.getElementById('docEspecialidade').value = btn.dataset.especialidade || '';
+        document.getElementById('docMedico').value = btn.dataset.medico || '';
+        document.getElementById('docDescricao').value = btn.dataset.descricao || '';
+        document.getElementById('docConsultaId').value = btn.dataset.consultaid || '';
+        document.getElementById('docDono').value = btn.dataset.dono || saudeVisaoPadrao;
+        document.getElementById('docArquivo').value = '';
+
+        const hint = document.getElementById('docArquivoAtualHint');
+        if (btn.dataset.arquivo) {
+            hint.textContent = `Arquivo atual: ${btn.dataset.arquivo} (envie outro arquivo apenas se quiser substituir).`;
+            hint.classList.remove('d-none');
+        } else {
+            hint.textContent = '';
+            hint.classList.add('d-none');
+        }
+
+        document.getElementById('modalDocTituloHeader').innerHTML = '<i class="bi bi-pencil-square text-warning me-2"></i>Editar Prontuário / Receita';
+        bootstrap.Modal.getOrCreateInstance(document.getElementById('modalDocumentoSaude')).show();
+    }
+
+    function filtrarTabelaConsultas() {
+        const termo = (document.getElementById('filtroUltimasConsultas')?.value || '').toLowerCase().trim();
+        document.querySelectorAll('#tabelaUltimasConsultas tbody tr[data-search]').forEach(tr => {
+            const texto = tr.getAttribute('data-search') || '';
+            tr.style.display = !termo || texto.includes(termo) ? '' : 'none';
+        });
+    }
+
+    function filtrarDocsTipo(tipo, btn) {
+        docTipoFiltroAtual = tipo;
+        if (btn && btn.parentElement) {
+            btn.parentElement.querySelectorAll('button').forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+        }
+        aplicarFiltroDocs();
+    }
+
+    function aplicarFiltroDocs() {
+        const termo = (document.getElementById('filtroDocumentosTexto')?.value || '').toLowerCase().trim();
+        document.querySelectorAll('.item-doc-saude').forEach(card => {
+            const tipo = card.getAttribute('data-tipo') || '';
+            const texto = card.getAttribute('data-search') || '';
+            const okTipo = docTipoFiltroAtual === 'TODOS' || tipo === docTipoFiltroAtual;
+            const okTexto = !termo || texto.includes(termo);
+            card.style.display = okTipo && okTexto ? '' : 'none';
+        });
+    }
+</script>
