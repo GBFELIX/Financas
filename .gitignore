@@ -16,14 +16,14 @@ Release/
 # Logs
 *.log
 
-# Configurações locais
+# Configuraï¿½ï¿½es locais
 appsettings.Development.json
 appsettings.Local.json
 
 # Pacotes NuGet
 *.nupkg
 packages/
-# Se você estiver usando restore automático, ignore apenas a pasta packages
+# Se vocï¿½ estiver usando restore automï¿½tico, ignore apenas a pasta packages
 # !packages/build/
 
 # Arquivos gerados
@@ -38,7 +38,7 @@ TestResults/
 *.coverage
 *.coveragexml
 
-# Publicações
+# Publicaï¿½ï¿½es
 publish/
 *.publishsettings
 
@@ -48,7 +48,7 @@ _ReSharper*/
 *.idea/
 *.ncrunchsolution
 
-# Arquivos temporários
+# Arquivos temporï¿½rios
 *.tmp
 *.bak
 *.swp
@@ -62,3 +62,6 @@ npm-debug.log
 *.ldf
 
 uploads/
+
+# Credenciais locais do Meu Pluggy
+pluggy.local.json

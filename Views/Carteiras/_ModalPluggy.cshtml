@@ -1,0 +1,605 @@
+@model Acoes_Fiis.Models.CarteiraTotalViewModel
+
+@{
+    string visaoAtual = ViewBag.VisaoAtual as string ?? "Gabriel";
+    string nomeVisao = visaoAtual == "Ela" ? "Suely" : visaoAtual == "Casal" ? "Casal" : "Gabriel";
+    var pluggy = Model.Pluggy ?? new Acoes_Fiis.Models.PluggyStatusCarteiraViewModel();
+    bool pronto = pluggy.ProntoParaVisao;
+}
+
+<div class="modal fade" id="modalPluggy" tabindex="-1" aria-labelledby="modalPluggyLabel" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content border-0 shadow-lg rounded-4">
+            <div class="modal-header bg-dark text-white border-0 py-3">
+                <div class="d-flex align-items-center gap-2">
+                    <i class="bi bi-plug-fill text-info fs-5"></i>
+                    <div>
+                        <h5 class="modal-title fw-bold mb-0" id="modalPluggyLabel">Integração Meu Pluggy</h5>
+                        <small class="text-white-50">
+                            Visão: <strong class="text-white">@nomeVisao</strong>
+                            @if (pluggy.UltimaSincronizacao.HasValue)
+                            {
+                                <span> · Última sinc.: @pluggy.UltimaSincronizacao.Value.ToString("dd/MM/yyyy HH:mm")</span>
+                            }
+                        </small>
+                    </div>
+                </div>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Fechar"></button>
+            </div>
+
+            <div class="modal-body p-4">
+                @Html.AntiForgeryToken()
+
+                <ul class="nav nav-tabs mb-3" id="pluggyTabs" role="tablist">
+                    <li class="nav-item" role="presentation">
+                        <button class="nav-link @(pronto ? "active" : "")" id="tabPluggySyncBtn" data-bs-toggle="tab"
+                                data-bs-target="#tabPluggySync" type="button" role="tab">
+                            <i class="bi bi-arrow-repeat me-1"></i>Sincronizar Carteira
+                        </button>
+                    </li>
+                    <li class="nav-item" role="presentation">
+                        <button class="nav-link @(!pronto ? "active" : "")" id="tabPluggyConfigBtn" data-bs-toggle="tab"
+                                data-bs-target="#tabPluggyConfig" type="button" role="tab">
+                            <i class="bi bi-key-fill me-1"></i>Configurar API
+                            @if (!pronto)
+                            {
+                                <span class="badge text-bg-warning ms-1">Pendente</span>
+                            }
+                        </button>
+                    </li>
+                </ul>
+
+                <div id="pluggyAlerta" class="alert d-none rounded-3 py-2 px-3 small mb-3" role="alert"></div>
+
+                <div class="tab-content">
+                    @* ===== ABA 1: SINCRONIZAR CARTEIRA ===== *@
+                    <div class="tab-pane fade @(pronto ? "show active" : "")" id="tabPluggySync" role="tabpanel">
+
+                        @if (!pronto)
+                        {
+                            <div class="alert alert-warning border-0 bg-warning bg-opacity-10 rounded-3 d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+                                <div class="small">
+                                    <i class="bi bi-exclamation-triangle-fill me-2"></i>
+                                    <strong>Conexão pendente para @nomeVisao:</strong>
+                                    @if (!pluggy.TemCredenciais)
+                                    {
+                                        <span>informe seu <strong>Client ID</strong>, <strong>Client Secret</strong> e o <strong>Item ID</strong> do Meu Pluggy.</span>
+                                    }
+                                    else
+                                    {
+                                        <span>as credenciais estão salvas, mas nenhum <strong>Item ID</strong> está cadastrado para @nomeVisao.</span>
+                                    }
+                                </div>
+                                <button type="button" class="btn btn-sm btn-warning rounded-pill px-3 fw-semibold"
+                                        onclick="pluggyAbrirAbaConfig()">
+                                    <i class="bi bi-gear-fill me-1"></i>Configurar agora
+                                </button>
+                            </div>
+                        }
+
+                        <div class="card border mb-3">
+                            <div class="card-body py-3">
+                                <div class="row g-3 align-items-center">
+                                    <div class="col-12 col-lg-7">
+                                        <div class="small text-muted text-uppercase fw-bold mb-2">Classes para puxar do Meu Pluggy</div>
+                                        <div class="d-flex flex-wrap gap-3">
+                                            <div class="form-check">
+                                                <input class="form-check-input" type="checkbox" id="pluggyIncAcoes" checked>
+                                                <label class="form-check-label small fw-semibold" for="pluggyIncAcoes">Ações</label>
+                                            </div>
+                                            <div class="form-check">
+                                                <input class="form-check-input" type="checkbox" id="pluggyIncFiis" checked>
+                                                <label class="form-check-label small fw-semibold" for="pluggyIncFiis">FIIs</label>
+                                            </div>
+                                            <div class="form-check">
+                                                <input class="form-check-input" type="checkbox" id="pluggyIncEtfs" checked>
+                                                <label class="form-check-label small fw-semibold" for="pluggyIncEtfs">ETFs / BDRs</label>
+                                            </div>
+                                            <div class="form-check">
+                                                <input class="form-check-input" type="checkbox" id="pluggyIncRF">
+                                                <label class="form-check-label small fw-semibold" for="pluggyIncRF">Renda Fixa</label>
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <div class="col-12 col-lg-5 text-lg-end">
+                                        <button type="button" id="btnPluggyBuscar"
+                                                class="btn btn-primary rounded-pill px-4 fw-semibold"
+                                                onclick="pluggyBuscarPrevia('@visaoAtual')">
+                                            <i class="bi bi-cloud-download me-1"></i>Buscar no Meu Pluggy
+                                        </button>
+                                    </div>
+                                </div>
+
+                                <hr class="my-3" />
+
+                                <div class="d-flex flex-wrap gap-4 small">
+                                    <div class="form-check form-switch mb-0">
+                                        <input class="form-check-input" type="checkbox" id="pluggyOptAtualizarPM">
+                                        <label class="form-check-label text-muted" for="pluggyOptAtualizarPM">
+                                            Sobrescrever Preço Médio dos ativos já cadastrados (quando o Pluggy informar valor original)
+                                        </label>
+                                    </div>
+                                    <div class="form-check form-switch mb-0">
+                                        <input class="form-check-input" type="checkbox" id="pluggyOptRemoverAusentes">
+                                        <label class="form-check-label text-muted" for="pluggyOptRemoverAusentes">
+                                            Remover da carteira ativos que não vieram do Pluggy
+                                        </label>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div id="pluggyConexoesBox" class="row g-2 mb-3 d-none"></div>
+
+                        <div id="pluggyPreviaWrapper" class="d-none">
+                            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                                <div class="small text-muted" id="pluggyResumoPrevia"></div>
+                                <div class="d-flex align-items-center gap-2">
+                                    <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill px-3"
+                                            onclick="pluggySelecionarTodos(true)">Marcar todos</button>
+                                    <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill px-3"
+                                            onclick="pluggySelecionarTodos(false)">Desmarcar</button>
+                                </div>
+                            </div>
+
+                            <div class="table-responsive border rounded-3" style="max-height: 360px;">
+                                <table class="table table-sm table-hover align-middle mb-0">
+                                    <thead class="sticky-top bg-light">
+                                        <tr>
+                                            <th class="text-center" style="width: 36px;">
+                                                <input type="checkbox" class="form-check-input" id="pluggyCheckAll"
+                                                       onchange="pluggySelecionarTodos(this.checked)" />
+                                            </th>
+                                            <th>Ativo</th>
+                                            <th>Classe</th>
+                                            @if (visaoAtual == "Casal")
+                                            {
+                                                <th>Dono</th>
+                                            }
+                                            <th class="text-end">Qtd (Atual → Pluggy)</th>
+                                            <th class="text-end">P. Médio (Atual → Pluggy)</th>
+                                            <th class="text-end">Cotação Pluggy</th>
+                                            <th class="text-end">Saldo Atual</th>
+                                            <th class="text-center">Ação</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="pluggyPreviaBody"></tbody>
+                                </table>
+                            </div>
+                        </div>
+
+                        <div id="pluggyEstadoVazio" class="text-center py-4 text-muted small">
+                            <i class="bi bi-cloud-arrow-down fs-2 d-block mb-2 opacity-50"></i>
+                            Clique em <strong>Buscar no Meu Pluggy</strong> para carregar seus ativos da corretora e conferir as diferenças antes de aplicar na carteira.
+                        </div>
+                    </div>
+
+                    @* ===== ABA 2: CONFIGURAR API ===== *@
+                    <div class="tab-pane fade @(!pronto ? "show active" : "")" id="tabPluggyConfig" role="tabpanel">
+                        <div class="alert alert-info border-0 bg-info bg-opacity-10 rounded-3 small mb-3">
+                            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-1">
+                                <strong><i class="bi bi-info-circle-fill me-1"></i>Como obter as credenciais no Meu Pluggy</strong>
+                                <a href="https://meu.pluggy.ai" target="_blank" rel="noopener noreferrer"
+                                   class="btn btn-sm btn-outline-info rounded-pill px-3">
+                                    <i class="bi bi-box-arrow-up-right me-1"></i>Abrir Meu Pluggy
+                                </a>
+                            </div>
+                            <ol class="mb-0 ps-3">
+                                <li>Entre em <strong>meu.pluggy.ai</strong> e conecte sua corretora ou banco (Open Finance).</li>
+                                <li>Abra o menu <strong>Acesso à API</strong>, habilite o acesso pessoal e selecione as conexões desejadas.</li>
+                                <li>Copie o <strong>Client ID</strong>, o <strong>Client Secret</strong> e o <strong>Item ID</strong> de cada instituição e cole abaixo.</li>
+                            </ol>
+                        </div>
+
+                        <div class="row g-3 mb-3">
+                            <div class="col-md-6">
+                                <label class="form-label" for="pluggyInputClientId">Client ID</label>
+                                <input type="text" id="pluggyInputClientId" class="form-control"
+                                       placeholder="Ex.: f8c9b8f0-b8e2-4f0f-b8e2-4f0f8e2f0f8e"
+                                       value="@pluggy.ClientId" autocomplete="off" />
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label" for="pluggyInputClientSecret">
+                                    Client Secret
+                                    @if (pluggy.TemCredenciais)
+                                    {
+                                        <span class="badge text-bg-success ms-1">Configurado</span>
+                                    }
+                                </label>
+                                <input type="password" id="pluggyInputClientSecret" class="form-control"
+                                       placeholder="@(pluggy.TemCredenciais ? "Já configurado — deixe em branco para manter" : "Cole o Client Secret gerado no Meu Pluggy")"
+                                       autocomplete="new-password" />
+                            </div>
+                        </div>
+
+                        <div class="row g-3 mb-3">
+                            <div class="col-md-4">
+                                <label class="form-label" for="pluggyInputItensGabriel">Item IDs — Gabriel</label>
+                                <textarea id="pluggyInputItensGabriel" class="form-control font-monospace small" rows="3"
+                                          placeholder="Um Item ID por linha ou separado por vírgula">@pluggy.ItensGabrielTexto</textarea>
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label" for="pluggyInputItensEla">Item IDs — Suely</label>
+                                <textarea id="pluggyInputItensEla" class="form-control font-monospace small" rows="3"
+                                          placeholder="Um Item ID por linha ou separado por vírgula">@pluggy.ItensElaTexto</textarea>
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label" for="pluggyInputItensCasal">Item IDs — Casal</label>
+                                <textarea id="pluggyInputItensCasal" class="form-control font-monospace small" rows="3"
+                                          placeholder="Conexões compartilhadas (aparecem em todas as visões)">@pluggy.ItensCasalTexto</textarea>
+                            </div>
+                        </div>
+
+                        <div class="row g-3 align-items-end mb-3">
+                            <div class="col-md-6">
+                                <label class="form-label" for="pluggyInputBaseUrl">Endpoint da API</label>
+                                <input type="text" id="pluggyInputBaseUrl" class="form-control small"
+                                       value="@pluggy.BaseUrl" />
+                            </div>
+                            <div class="col-md-6 text-muted small">
+                                <i class="bi bi-shield-lock-fill text-success me-1"></i>
+                                Salvo em <code>pluggy.local.json</code> (ignorado pelo Git). Também aceita
+                                <code>dotnet user-secrets</code> e variáveis <code>Pluggy__ClientSecret</code>.
+                            </div>
+                        </div>
+
+                        <div id="pluggyTesteConexoesBox" class="row g-2 mb-3 d-none"></div>
+
+                        <div class="d-flex flex-wrap justify-content-end gap-2">
+                            <button type="button" id="btnPluggyTestar" class="btn btn-outline-info rounded-pill px-3"
+                                    onclick="pluggyTestarConexao('@visaoAtual')">
+                                <i class="bi bi-activity me-1"></i>Testar Conexão
+                            </button>
+                            <button type="button" id="btnPluggySalvarConfig" class="btn btn-success rounded-pill px-4 fw-bold"
+                                    onclick="pluggySalvarConfig()">
+                                <i class="bi bi-save me-1"></i>Salvar Configuração
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="modal-footer bg-light border-top-0 rounded-bottom-4 p-3 d-flex justify-content-between">
+                <small class="text-muted">
+                    <i class="bi bi-shield-check me-1"></i>Leitura via API oficial <code>api.pluggy.ai/v2/investments</code>
+                </small>
+                <div class="d-flex gap-2">
+                    <button type="button" class="btn btn-secondary rounded-pill px-3" data-bs-dismiss="modal">Fechar</button>
+                    <button type="button" id="btnPluggyAplicar" class="btn btn-success rounded-pill px-4 fw-bold d-none"
+                            onclick="pluggyAplicarSincronizacao('@visaoAtual')">
+                        <i class="bi bi-check2-circle me-1"></i>Importar Selecionados
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    let pluggyAtivosPrevia = [];
+    const pluggyVisaoCasal = @(visaoAtual == "Casal" ? "true" : "false");
+
+    function pluggyObterToken() {
+        const local = document.querySelector('#modalPluggy input[name="__RequestVerificationToken"]');
+        if (local) return local.value;
+        const global = document.querySelector('input[name="__RequestVerificationToken"]');
+        return global ? global.value : '';
+    }
+
+    function escPluggy(texto) {
+        return String(texto ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+
+    function pluggyMoeda(valor) {
+        return Number(valor || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+    }
+
+    function pluggyMostrarAlerta(tipo, mensagem) {
+        const el = document.getElementById('pluggyAlerta');
+        if (!el) return;
+        el.className = `alert alert-${tipo} rounded-3 py-2 px-3 small mb-3`;
+        el.textContent = mensagem;
+        el.classList.remove('d-none');
+    }
+
+    function pluggyLimparAlerta() {
+        const el = document.getElementById('pluggyAlerta');
+        if (el) el.classList.add('d-none');
+    }
+
+    function pluggyAbrirAbaConfig() {
+        const btn = document.getElementById('tabPluggyConfigBtn');
+        if (btn) new bootstrap.Tab(btn).show();
+    }
+
+    function pluggyRenderConexoes(containerId, conexoes) {
+        const box = document.getElementById(containerId);
+        if (!box) return;
+        if (!conexoes || conexoes.length === 0) {
+            box.classList.add('d-none');
+            box.innerHTML = '';
+            return;
+        }
+
+        box.innerHTML = conexoes.map(c => {
+            const ok = c.sucesso && !c.autorizacaoExpirada;
+            const badgeClass = ok ? 'text-bg-success' : (c.autorizacaoExpirada ? 'text-bg-warning' : 'text-bg-danger');
+            const badgeText = ok ? (c.status || 'ATIVO') : (c.autorizacaoExpirada ? 'EXPIRADO' : 'ERRO');
+            const atualizacao = c.ultimaAtualizacao
+                ? new Date(c.ultimaAtualizacao).toLocaleString('pt-BR')
+                : 'Sem data';
+
+            return `
+                <div class="col-12 col-md-6">
+                    <div class="p-2 px-3 border rounded-3 d-flex justify-content-between align-items-center gap-2 small">
+                        <div class="text-truncate">
+                            <div class="fw-bold text-truncate">${escPluggy(c.instituicao)} <span class="text-muted fw-normal">(${escPluggy(c.dono)})</span></div>
+                            <div class="text-muted text-truncate" style="font-size:.75rem;">${escPluggy(c.mensagem || '')} · ${escPluggy(atualizacao)}</div>
+                        </div>
+                        <span class="badge rounded-pill ${badgeClass}">${escPluggy(badgeText)}</span>
+                    </div>
+                </div>`;
+        }).join('');
+        box.classList.remove('d-none');
+    }
+
+    function pluggyRenderTabelaPrevia() {
+        const tbody = document.getElementById('pluggyPreviaBody');
+        const wrapper = document.getElementById('pluggyPreviaWrapper');
+        const vazio = document.getElementById('pluggyEstadoVazio');
+        const btnAplicar = document.getElementById('btnPluggyAplicar');
+        const resumo = document.getElementById('pluggyResumoPrevia');
+
+        if (!pluggyAtivosPrevia || pluggyAtivosPrevia.length === 0) {
+            wrapper.classList.add('d-none');
+            vazio.classList.remove('d-none');
+            btnAplicar.classList.add('d-none');
+            return;
+        }
+
+        vazio.classList.add('d-none');
+        wrapper.classList.remove('d-none');
+        btnAplicar.classList.remove('d-none');
+
+        tbody.innerHTML = pluggyAtivosPrevia.map((a, idx) => {
+            const badgeAcao = a.acaoSugerida === 'Novo'
+                ? '<span class="badge rounded-pill text-bg-success">Novo</span>'
+                : a.acaoSugerida === 'Atualizar'
+                    ? '<span class="badge rounded-pill text-bg-primary">Atualizar</span>'
+                    : '<span class="badge rounded-pill text-bg-secondary">Igual</span>';
+
+            const pmPluggyTexto = a.temPrecoMedioPluggy
+                ? pluggyMoeda(a.precoMedioPluggy)
+                : `${pluggyMoeda(a.precoMedioPluggy)} <span class="text-muted" title="Valor original não informado pela corretora; usando cotação atual">*</span>`;
+
+            const colunaDono = pluggyVisaoCasal ? `<td class="small">${escPluggy(a.dono)}</td>` : '';
+
+            return `
+                <tr>
+                    <td class="text-center">
+                        <input type="checkbox" class="form-check-input pluggy-row-check" data-idx="${idx}"
+                               ${a.selecionado ? 'checked' : ''}
+                               onchange="pluggyToggleItem(${idx}, this.checked)" />
+                    </td>
+                    <td>
+                        <div class="fw-bold text-primary">${escPluggy(a.ticker)}</div>
+                        <div class="text-muted text-truncate" style="max-width: 210px; font-size: .72rem;">${escPluggy(a.nome)}</div>
+                    </td>
+                    <td>
+                        <span class="badge text-bg-light border">${escPluggy(a.classeAtivo)}</span>
+                    </td>
+                    ${colunaDono}
+                    <td class="text-end small">
+                        <span class="text-muted">${Number(a.quantidadeAtual || 0).toLocaleString('pt-BR')}</span>
+                        <i class="bi bi-arrow-right mx-1 text-muted"></i>
+                        <strong class="${a.quantidadeAtual !== a.quantidadePluggy ? 'text-info' : ''}">${Number(a.quantidadePluggy || 0).toLocaleString('pt-BR')}</strong>
+                    </td>
+                    <td class="text-end small">
+                        <span class="text-muted">${pluggyMoeda(a.precoMedioAtual)}</span>
+                        <i class="bi bi-arrow-right mx-1 text-muted"></i>
+                        <span>${pmPluggyTexto}</span>
+                    </td>
+                    <td class="text-end small fw-semibold">${pluggyMoeda(a.precoAtualPluggy)}</td>
+                    <td class="text-end small fw-bold">${pluggyMoeda(a.saldoPluggy)}</td>
+                    <td class="text-center">${badgeAcao}</td>
+                </tr>`;
+        }).join('');
+
+        pluggyAtualizarContadorBotao();
+        if (resumo) {
+            const novos = pluggyAtivosPrevia.filter(x => x.acaoSugerida === 'Novo').length;
+            const atualizar = pluggyAtivosPrevia.filter(x => x.acaoSugerida === 'Atualizar').length;
+            const iguais = pluggyAtivosPrevia.filter(x => x.acaoSugerida === 'Igual').length;
+            resumo.innerHTML = `<strong>${pluggyAtivosPrevia.length}</strong> ativos listados · <span class="text-success fw-semibold">${novos} novos</span> · <span class="text-info fw-semibold">${atualizar} com diferença</span> · ${iguais} iguais`;
+        }
+    }
+
+    function pluggyToggleItem(idx, checked) {
+        if (pluggyAtivosPrevia[idx]) {
+            pluggyAtivosPrevia[idx].selecionado = checked;
+            pluggyAtualizarContadorBotao();
+        }
+    }
+
+    function pluggySelecionarTodos(marcar) {
+        pluggyAtivosPrevia.forEach(a => a.selecionado = marcar);
+        document.querySelectorAll('.pluggy-row-check').forEach(cb => cb.checked = marcar);
+        const checkAll = document.getElementById('pluggyCheckAll');
+        if (checkAll) checkAll.checked = marcar;
+        pluggyAtualizarContadorBotao();
+    }
+
+    function pluggyAtualizarContadorBotao() {
+        const btn = document.getElementById('btnPluggyAplicar');
+        if (!btn) return;
+        const qtd = pluggyAtivosPrevia.filter(a => a.selecionado).length;
+        btn.disabled = qtd === 0;
+        btn.innerHTML = `<i class="bi bi-check2-circle me-1"></i>Importar Selecionados (${qtd})`;
+    }
+
+    async function pluggySalvarConfig() {
+        pluggyLimparAlerta();
+        const btn = document.getElementById('btnPluggySalvarConfig');
+        const textoOriginal = btn.innerHTML;
+        btn.disabled = true;
+        btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Salvando...';
+
+        try {
+            const payload = {
+                clientId: document.getElementById('pluggyInputClientId').value.trim(),
+                clientSecret: document.getElementById('pluggyInputClientSecret').value.trim(),
+                baseUrl: document.getElementById('pluggyInputBaseUrl').value.trim(),
+                itensGabriel: document.getElementById('pluggyInputItensGabriel').value,
+                itensEla: document.getElementById('pluggyInputItensEla').value,
+                itensCasal: document.getElementById('pluggyInputItensCasal').value
+            };
+
+            const resp = await fetch('/Carteiras/SalvarConfiguracaoPluggy', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'RequestVerificationToken': pluggyObterToken()
+                },
+                body: JSON.stringify(payload)
+            });
+
+            const dados = await resp.json();
+            if (dados.sucesso) {
+                document.getElementById('pluggyInputClientSecret').value = '';
+                document.getElementById('pluggyInputClientSecret').placeholder = 'Já configurado — deixe em branco para manter';
+                pluggyMostrarAlerta('success', dados.mensagem);
+            } else {
+                pluggyMostrarAlerta('danger', dados.mensagem || 'Não foi possível salvar a configuração.');
+            }
+        } catch (err) {
+            pluggyMostrarAlerta('danger', 'Erro de conexão ao salvar a configuração do Meu Pluggy.');
+        } finally {
+            btn.disabled = false;
+            btn.innerHTML = textoOriginal;
+        }
+    }
+
+    async function pluggyTestarConexao(visao) {
+        pluggyLimparAlerta();
+        const btn = document.getElementById('btnPluggyTestar');
+        const textoOriginal = btn.innerHTML;
+        btn.disabled = true;
+        btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Testando...';
+
+        try {
+            const resp = await fetch(`/Carteiras/TestarConexaoPluggy?visao=${encodeURIComponent(visao)}`, {
+                method: 'POST',
+                headers: {
+                    'RequestVerificationToken': pluggyObterToken()
+                }
+            });
+
+            const dados = await resp.json();
+            pluggyRenderConexoes('pluggyTesteConexoesBox', dados.conexoes || []);
+            pluggyMostrarAlerta(dados.sucesso ? 'success' : 'warning', dados.mensagem || 'Teste finalizado.');
+        } catch (err) {
+            pluggyMostrarAlerta('danger', 'Erro de conexão ao testar a API do Meu Pluggy.');
+        } finally {
+            btn.disabled = false;
+            btn.innerHTML = textoOriginal;
+        }
+    }
+
+    async function pluggyBuscarPrevia(visao) {
+        pluggyLimparAlerta();
+        const btn = document.getElementById('btnPluggyBuscar');
+        const textoOriginal = btn.innerHTML;
+        btn.disabled = true;
+        btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Consultando API...';
+
+        try {
+            const payload = {
+                visao: visao,
+                incluirAcoes: document.getElementById('pluggyIncAcoes').checked,
+                incluirFiis: document.getElementById('pluggyIncFiis').checked,
+                incluirEtfsBdrs: document.getElementById('pluggyIncEtfs').checked,
+                incluirRendaFixa: document.getElementById('pluggyIncRF').checked
+            };
+
+            const resp = await fetch('/Carteiras/BuscarInvestimentosPluggy', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'RequestVerificationToken': pluggyObterToken()
+                },
+                body: JSON.stringify(payload)
+            });
+
+            const dados = await resp.json();
+            pluggyRenderConexoes('pluggyConexoesBox', dados.conexoes || []);
+            pluggyAtivosPrevia = dados.ativos || [];
+            pluggyRenderTabelaPrevia();
+
+            pluggyMostrarAlerta(dados.sucesso ? 'info' : 'danger', dados.mensagem || 'Consulta finalizada.');
+        } catch (err) {
+            pluggyMostrarAlerta('danger', 'Falha de comunicação ao buscar investimentos no Meu Pluggy.');
+        } finally {
+            btn.disabled = false;
+            btn.innerHTML = textoOriginal;
+        }
+    }
+
+    async function pluggyAplicarSincronizacao(visao) {
+        const selecionados = pluggyAtivosPrevia.filter(a => a.selecionado);
+        if (selecionados.length === 0) {
+            pluggyMostrarAlerta('warning', 'Selecione pelo menos um ativo para importar.');
+            return;
+        }
+
+        const removerAusentes = document.getElementById('pluggyOptRemoverAusentes').checked;
+        if (removerAusentes && !confirm('Atenção: ativos das categorias selecionadas que não vieram do Meu Pluggy serão removidos da carteira. Deseja continuar?')) {
+            return;
+        }
+
+        pluggyLimparAlerta();
+        const btn = document.getElementById('btnPluggyAplicar');
+        const textoOriginal = btn.innerHTML;
+        btn.disabled = true;
+        btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Importando...';
+
+        try {
+            const payload = {
+                visao: visao,
+                atualizarPrecoMedioExistente: document.getElementById('pluggyOptAtualizarPM').checked,
+                removerAusentes: removerAusentes,
+                incluirAcoes: document.getElementById('pluggyIncAcoes').checked,
+                incluirFiis: document.getElementById('pluggyIncFiis').checked,
+                incluirEtfsBdrs: document.getElementById('pluggyIncEtfs').checked,
+                incluirRendaFixa: document.getElementById('pluggyIncRF').checked,
+                ativosSelecionados: selecionados
+            };
+
+            const resp = await fetch('/Carteiras/SincronizarPluggy', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'RequestVerificationToken': pluggyObterToken()
+                },
+                body: JSON.stringify(payload)
+            });
+
+            const dados = await resp.json();
+            if (dados.sucesso) {
+                window.location.reload();
+            } else {
+                pluggyMostrarAlerta('danger', dados.mensagem || 'Não foi possível aplicar a sincronização.');
+                btn.disabled = false;
+                btn.innerHTML = textoOriginal;
+            }
+        } catch (err) {
+            pluggyMostrarAlerta('danger', 'Erro de conexão ao salvar os ativos na carteira.');
+            btn.disabled = false;
+            btn.innerHTML = textoOriginal;
+        }
+    }
+</script>

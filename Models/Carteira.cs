@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations.Schema;
 using System.Linq;
@@ -94,6 +94,9 @@ namespace Acoes_Fiis.Models
 
         public string SugestaoAporteCategoria { get; set; } = string.Empty;
         public string SugestaoAporteJustificativa { get; set; } = string.Empty;
+
+        // --- Integração Meu Pluggy ---
+        public PluggyStatusCarteiraViewModel Pluggy { get; set; } = new();
     }
 
     public class EvolucaoPatrimonialDto

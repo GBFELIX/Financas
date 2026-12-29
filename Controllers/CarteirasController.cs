@@ -1,4 +1,4 @@
-﻿using Acoes_Fiis.Data;
+using Acoes_Fiis.Data;
 using Acoes_Fiis.Models;
 using Acoes_Fiis.Services;
 using Microsoft.AspNetCore.Mvc;
@@ -26,12 +26,24 @@ namespace Acoes_Fiis.Controllers
         private static readonly string[] VisoesValidas = { "Gabriel", "Ela", "Casal" };
 
         private readonly ConfiguracaoBanco _banco;
+        private readonly PluggyCarteiraService _pluggyCarteira;
+        private readonly ConfiguracaoPluggy _pluggyConfig;
+        private readonly PluggyService _pluggyService;
 
-        public CarteirasController(Acoes_FiisContext context, FinanciamentoService service, ConfiguracaoBanco banco)
+        public CarteirasController(
+            Acoes_FiisContext context,
+            FinanciamentoService service,
+            ConfiguracaoBanco banco,
+            PluggyCarteiraService pluggyCarteira,
+            ConfiguracaoPluggy pluggyConfig,
+            PluggyService pluggyService)
         {
             _context = context;
             _service = service;
             _banco = banco;
+            _pluggyCarteira = pluggyCarteira;
+            _pluggyConfig = pluggyConfig;
+            _pluggyService = pluggyService;
         }
 
         private static string NormalizarVisao(string visao)
@@ -116,6 +128,8 @@ namespace Acoes_Fiis.Controllers
                 .ToListAsync();
             viewModel.MetasFinanceiras = metasFinanceiras
                 .OrderBy(m => m.DataAlvo ?? DateTime.MaxValue).ThenBy(m => m.Nome).ToList();
+
+            viewModel.Pluggy = _pluggyCarteira.ObterStatusParaView(visao);
 
             return View(viewModel);
         }
@@ -223,14 +237,17 @@ namespace Acoes_Fiis.Controllers
             decimal totalAcumuladoFiis = 0;
             decimal totalAcumuladoGerais = 0;
 
-            var dicAcoes = await _context.Recomendacao.AsNoTracking()
-                .ToDictionaryAsync(x => x.Ticker);
+            var dicAcoes = (await _context.Recomendacao.AsNoTracking().ToListAsync())
+                .GroupBy(x => x.Ticker, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
 
-            var dicFiis = await _context.RecomendacaoFii.AsNoTracking()
-                .ToDictionaryAsync(x => x.Ticker);
+            var dicFiis = (await _context.RecomendacaoFii.AsNoTracking().ToListAsync())
+                .GroupBy(x => x.Ticker, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
 
-            var dicGerais = await _context.AtivosGerais.AsNoTracking()
-                .ToDictionaryAsync(x => x.Ticker);
+            var dicGerais = (await _context.AtivosGerais.AsNoTracking().ToListAsync())
+                .GroupBy(x => x.Ticker, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
 
             foreach (var item in itensBanco)
             {
@@ -259,13 +276,20 @@ namespace Acoes_Fiis.Controllers
                 {
                     if (dicAcoes.TryGetValue(item.Ticker, out var acao))
                     {
-                        viewItem.PrecoAtual = acao.PrecoAtual;
+                        viewItem.PrecoAtual = acao.PrecoAtual > 0 ? acao.PrecoAtual : item.PrecoMedio;
                         viewItem.DividendYield = acao.DividendYield;
-                        var avaliacao = AvaliacaoAtivo.Acao(acao.PrecoAtual, acao.LPA, acao.VPA, acao.Roe);
+                        var avaliacao = AvaliacaoAtivo.Acao(viewItem.PrecoAtual, acao.LPA, acao.VPA, acao.Roe);
                         viewItem.Recomendacao = avaliacao.Rotulo;
                         viewItem.CorBadge = avaliacao.Cor;
 
-                        totalAcumuladoAcoes += (item.Quantidade * acao.PrecoAtual);
+                        totalAcumuladoAcoes += (item.Quantidade * viewItem.PrecoAtual);
+                    }
+                    else
+                    {
+                        viewItem.PrecoAtual = item.PrecoMedio;
+                        viewItem.Recomendacao = "Sem Cotação";
+                        viewItem.CorBadge = "secondary";
+                        totalAcumuladoAcoes += (item.Quantidade * viewItem.PrecoAtual);
                     }
                 }
                 else if (item.TipoAtivo == "Fii")
@@ -273,23 +297,38 @@ namespace Acoes_Fiis.Controllers
                     if (dicFiis.TryGetValue(item.Ticker, out var fii))
                     {
                         viewItem.UltimoRendimento = fii.UltimoRendimento;
-                        viewItem.PrecoAtual = fii.PrecoAtual;
+                        viewItem.PrecoAtual = fii.PrecoAtual > 0 ? fii.PrecoAtual : item.PrecoMedio;
 
-                        var avaliacaoFii = AvaliacaoAtivo.Fii(fii.PrecoAtual, fii.VPA);
+                        var avaliacaoFii = AvaliacaoAtivo.Fii(viewItem.PrecoAtual, fii.VPA);
                         viewItem.Recomendacao = avaliacaoFii.Rotulo;
                         viewItem.CorBadge = avaliacaoFii.Cor;
 
-                        totalAcumuladoFiis += (item.Quantidade * fii.PrecoAtual);
+                        totalAcumuladoFiis += (item.Quantidade * viewItem.PrecoAtual);
+                    }
+                    else
+                    {
+                        viewItem.PrecoAtual = item.PrecoMedio;
+                        viewItem.Recomendacao = "Sem Cotação";
+                        viewItem.CorBadge = "secondary";
+                        totalAcumuladoFiis += (item.Quantidade * viewItem.PrecoAtual);
                     }
                 }
                 else if (item.TipoAtivo == "Geral")
                 {
                     if (dicGerais.TryGetValue(item.Ticker, out var ativoGeral))
                     {
-                        viewItem.PrecoAtual = ativoGeral.PrecoAtual;
+                        viewItem.PrecoAtual = ativoGeral.PrecoAtual > 0 ? ativoGeral.PrecoAtual : item.PrecoMedio;
                         viewItem.Recomendacao = "Não Avaliado";
+                        viewItem.CorBadge = "secondary";
 
-                        totalAcumuladoGerais += (item.Quantidade * ativoGeral.PrecoAtual);
+                        totalAcumuladoGerais += (item.Quantidade * viewItem.PrecoAtual);
+                    }
+                    else
+                    {
+                        viewItem.PrecoAtual = item.PrecoMedio;
+                        viewItem.Recomendacao = "Não Avaliado";
+                        viewItem.CorBadge = "secondary";
+                        totalAcumuladoGerais += (item.Quantidade * viewItem.PrecoAtual);
                     }
                 }
 
@@ -1963,6 +2002,93 @@ namespace Acoes_Fiis.Controllers
             else if (meta.PercentualAlvo != valor)
             {
                 meta.PercentualAlvo = valor;
+            }
+        }
+
+        // ---------- Integração Meu Pluggy (Open Finance / Investimentos) ----------
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> SalvarConfiguracaoPluggy([FromBody] PluggySalvarConfigRequest? request)
+        {
+            if (request == null || string.IsNullOrWhiteSpace(request.ClientId))
+            {
+                return Json(new { sucesso = false, mensagem = "Informe o Client ID obtido no Meu Pluggy." });
+            }
+
+            if (string.IsNullOrWhiteSpace(request.ClientSecret) && !_pluggyConfig.TemCredenciais)
+            {
+                return Json(new { sucesso = false, mensagem = "Informe o Client Secret na primeira configuração." });
+            }
+
+            try
+            {
+                await _pluggyConfig.SalvarConfiguracaoLocalAsync(
+                    request.ClientId,
+                    request.ClientSecret,
+                    ConfiguracaoPluggy.SepararIds(request.ItensGabriel),
+                    ConfiguracaoPluggy.SepararIds(request.ItensEla),
+                    ConfiguracaoPluggy.SepararIds(request.ItensCasal),
+                    request.BaseUrl);
+
+                _pluggyService.InvalidarCacheToken();
+
+                return Json(new
+                {
+                    sucesso = true,
+                    mensagem = "Configuração do Meu Pluggy salva localmente em pluggy.local.json (ignorado pelo Git).",
+                    temCredenciais = _pluggyConfig.TemCredenciais
+                });
+            }
+            catch (Exception ex)
+            {
+                return Json(new { sucesso = false, mensagem = $"Erro ao salvar configuração: {ex.Message}" });
+            }
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> TestarConexaoPluggy(string visao, CancellationToken ct)
+        {
+            visao = NormalizarVisao(visao);
+            var (sucesso, mensagem, conexoes) = await _pluggyCarteira.TestarConexoesAsync(visao, ct);
+            return Json(new { sucesso, mensagem, conexoes });
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> BuscarInvestimentosPluggy([FromBody] PluggyPreviaRequest? request, CancellationToken ct)
+        {
+            request ??= new PluggyPreviaRequest();
+            request.Visao = NormalizarVisao(request.Visao);
+
+            var previa = await _pluggyCarteira.GerarPreviaAsync(request, ct);
+            return Json(previa);
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> SincronizarPluggy([FromBody] PluggySincronizarRequest? request, CancellationToken ct)
+        {
+            request ??= new PluggySincronizarRequest();
+            request.Visao = NormalizarVisao(request.Visao);
+
+            try
+            {
+                var resultado = await _pluggyCarteira.AplicarSincronizacaoAsync(request, ct);
+                if (resultado.Sucesso)
+                {
+                    TempData["Success"] = resultado.Mensagem;
+                }
+                return Json(resultado);
+            }
+            catch (Exception ex)
+            {
+                return Json(new PluggySincronizarResultado
+                {
+                    Sucesso = false,
+                    Mensagem = $"Erro ao sincronizar com o Meu Pluggy: {ex.Message}"
+                });
             }
         }
     }

@@ -1,0 +1,25 @@
+{
+  // ============================================================
+  //  INTEGRACAO MEU PLUGGY (Open Finance / Investimentos)
+  //  1. Acesse https://meu.pluggy.ai e conecte sua corretora/banco.
+  //  2. Abra "Acesso a API" no Meu Pluggy e crie seu acesso pessoal.
+  //  3. Copie ClientId, ClientSecret e o ItemId de cada conexao.
+  //
+  //  Seguranca: NAO coloque o ClientSecret neste arquivo versionado.
+  //  Opcoes recomendadas:
+  //    - Salvar pela tela da Carteira (grava em pluggy.local.json, ignorado pelo git)
+  //    - dotnet user-secrets set "Pluggy:ClientId" "SEU_CLIENT_ID"
+  //    - dotnet user-secrets set "Pluggy:ClientSecret" "SEU_CLIENT_SECRET"
+  //    - ou variaveis de ambiente Pluggy__ClientId e Pluggy__ClientSecret
+  // ============================================================
+  "Pluggy": {
+    "BaseUrl": "https://api.pluggy.ai",
+    "ClientId": "",
+    "ClientSecret": "",
+    "Conexoes": {
+      "Gabriel": [],
+      "Ela": [],
+      "Casal": []
+    }
+  }
+}

@@ -1,0 +1,272 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Threading;
+using System.Threading.Tasks;
+using Microsoft.Extensions.Configuration;
+
+namespace Acoes_Fiis.Data
+{
+    public class PluggyConexaoItem
+    {
+        public string ItemId { get; set; } = string.Empty;
+        public string Dono { get; set; } = "Gabriel";
+    }
+
+    public class PluggyLocalFileModel
+    {
+        public PluggyLocalSection Pluggy { get; set; } = new();
+    }
+
+    public class PluggyLocalSection
+    {
+        public string? BaseUrl { get; set; }
+        public string? ClientId { get; set; }
+        public string? ClientSecret { get; set; }
+        public Dictionary<string, List<string>> Conexoes { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+        public DateTime? UltimaSincronizacao { get; set; }
+    }
+
+    /// <summary>
+    /// Le e persiste a configuracao da integracao Meu Pluggy.
+    /// Ordem de precedencia: pluggy.json -> pluggy.local.json (ignorado no git) -> UserSecrets -> Variaveis de ambiente.
+    /// </summary>
+    public class ConfiguracaoPluggy
+    {
+        public const string UrlPadrao = "https://api.pluggy.ai";
+
+        private readonly IConfiguration _configuration;
+        private readonly string _caminhoArquivoLocal;
+        private readonly SemaphoreSlim _lock = new(1, 1);
+
+        public ConfiguracaoPluggy(IConfiguration configuration, string contentRootPath)
+        {
+            _configuration = configuration;
+            _caminhoArquivoLocal = Path.Combine(contentRootPath, "pluggy.local.json");
+        }
+
+        public string BaseUrl
+        {
+            get
+            {
+                var valor = _configuration["Pluggy:BaseUrl"]?.Trim();
+                return string.IsNullOrWhiteSpace(valor) ? UrlPadrao : valor.TrimEnd('/');
+            }
+        }
+
+        public string ClientId => _configuration["Pluggy:ClientId"]?.Trim() ?? string.Empty;
+
+        public string ClientSecret => _configuration["Pluggy:ClientSecret"]?.Trim() ?? string.Empty;
+
+        public bool TemCredenciais => !string.IsNullOrWhiteSpace(ClientId) && !string.IsNullOrWhiteSpace(ClientSecret);
+
+        public DateTime? UltimaSincronizacao
+        {
+            get
+            {
+                var raw = _configuration["Pluggy:UltimaSincronizacao"];
+                if (DateTime.TryParse(raw, out var dt)) return dt;
+
+                var local = LerArquivoLocalSeguro();
+                return local?.Pluggy?.UltimaSincronizacao;
+            }
+        }
+
+        public List<string> ObterItemIdsDiretos(string dono)
+        {
+            var secao = _configuration.GetSection($"Pluggy:Conexoes:{dono}");
+            var lista = secao.Get<List<string>>() ?? new List<string>();
+
+            // Tambem aceita string separada por virgula/ponto-e-virgula (ex.: via env var Pluggy__Conexoes__Gabriel)
+            var valorUnico = secao.Value;
+            if (!string.IsNullOrWhiteSpace(valorUnico))
+            {
+                lista.AddRange(SepararIds(valorUnico));
+            }
+
+            return lista
+                .SelectMany(SepararIds)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+        }
+
+        /// <summary>
+        /// Retorna os ItemIds aplicaveis a visao selecionada, preservando o Dono de cada conexao.
+        /// </summary>
+        public List<PluggyConexaoItem> ObterConexoesParaVisao(string visao)
+        {
+            var resultado = new List<PluggyConexaoItem>();
+            var vistos = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            void Adicionar(string dono)
+            {
+                foreach (var id in ObterItemIdsDiretos(dono))
+                {
+                    if (vistos.Add(id))
+                    {
+                        resultado.Add(new PluggyConexaoItem { ItemId = id, Dono = dono });
+                    }
+                }
+            }
+
+            if (visao == "Casal")
+            {
+                Adicionar("Gabriel");
+                Adicionar("Ela");
+                Adicionar("Casal");
+            }
+            else if (visao == "Ela")
+            {
+                Adicionar("Ela");
+                Adicionar("Casal");
+            }
+            else
+            {
+                Adicionar("Gabriel");
+                Adicionar("Casal");
+            }
+
+            return resultado;
+        }
+
+        public bool EstaProntoParaVisao(string visao)
+        {
+            return TemCredenciais && ObterConexoesParaVisao(visao).Count > 0;
+        }
+
+        public async Task SalvarConfiguracaoLocalAsync(
+            string clientId,
+            string? clientSecret,
+            IEnumerable<string> itensGabriel,
+            IEnumerable<string> itensEla,
+            IEnumerable<string> itensCasal,
+            string? baseUrl = null)
+        {
+            await _lock.WaitAsync();
+            try
+            {
+                var atual = LerArquivoLocalSeguro() ?? new PluggyLocalFileModel();
+                var sec = atual.Pluggy ?? new PluggyLocalSection();
+
+                sec.BaseUrl = string.IsNullOrWhiteSpace(baseUrl) ? UrlPadrao : baseUrl.Trim().TrimEnd('/');
+                sec.ClientId = (clientId ?? string.Empty).Trim();
+
+                // Se o usuario nao redigitou o secret, preserva o ja salvo localmente
+                if (!string.IsNullOrWhiteSpace(clientSecret))
+                {
+                    sec.ClientSecret = clientSecret.Trim();
+                }
+
+                sec.Conexoes = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase)
+                {
+                    ["Gabriel"] = NormalizarListaIds(itensGabriel),
+                    ["Ela"] = NormalizarListaIds(itensEla),
+                    ["Casal"] = NormalizarListaIds(itensCasal)
+                };
+
+                atual.Pluggy = sec;
+                await EscreverArquivoLocalAsync(atual);
+                RecarregarConfiguracao();
+            }
+            finally
+            {
+                _lock.Release();
+            }
+        }
+
+        public async Task RegistrarUltimaSincronizacaoAsync(DateTime quando)
+        {
+            await _lock.WaitAsync();
+            try
+            {
+                var atual = LerArquivoLocalSeguro() ?? new PluggyLocalFileModel();
+                atual.Pluggy ??= new PluggyLocalSection();
+
+                if (string.IsNullOrWhiteSpace(atual.Pluggy.BaseUrl))
+                    atual.Pluggy.BaseUrl = BaseUrl;
+
+                if (string.IsNullOrWhiteSpace(atual.Pluggy.ClientId) && !string.IsNullOrWhiteSpace(ClientId))
+                    atual.Pluggy.ClientId = ClientId;
+
+                if (atual.Pluggy.Conexoes == null || atual.Pluggy.Conexoes.Count == 0)
+                {
+                    atual.Pluggy.Conexoes = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase)
+                    {
+                        ["Gabriel"] = ObterItemIdsDiretos("Gabriel"),
+                        ["Ela"] = ObterItemIdsDiretos("Ela"),
+                        ["Casal"] = ObterItemIdsDiretos("Casal")
+                    };
+                }
+
+                atual.Pluggy.UltimaSincronizacao = quando;
+                await EscreverArquivoLocalAsync(atual);
+                RecarregarConfiguracao();
+            }
+            finally
+            {
+                _lock.Release();
+            }
+        }
+
+        public static List<string> SepararIds(string? texto)
+        {
+            if (string.IsNullOrWhiteSpace(texto)) return new List<string>();
+
+            return texto
+                .Split(new[] { ',', ';', '\n', '\r', ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries)
+                .Select(x => x.Trim())
+                .Where(x => x.Length > 0)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+        }
+
+        private static List<string> NormalizarListaIds(IEnumerable<string>? ids)
+        {
+            if (ids == null) return new List<string>();
+            return ids
+                .SelectMany(SepararIds)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+        }
+
+        private PluggyLocalFileModel? LerArquivoLocalSeguro()
+        {
+            try
+            {
+                if (!File.Exists(_caminhoArquivoLocal)) return null;
+                var json = File.ReadAllText(_caminhoArquivoLocal);
+                return JsonSerializer.Deserialize<PluggyLocalFileModel>(json, new JsonSerializerOptions
+                {
+                    PropertyNameCaseInsensitive = true,
+                    ReadCommentHandling = JsonCommentHandling.Skip,
+                    AllowTrailingCommas = true
+                });
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private async Task EscreverArquivoLocalAsync(PluggyLocalFileModel modelo)
+        {
+            var json = JsonSerializer.Serialize(modelo, new JsonSerializerOptions
+            {
+                WriteIndented = true,
+                DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
+            });
+            await File.WriteAllTextAsync(_caminhoArquivoLocal, json);
+        }
+
+        private void RecarregarConfiguracao()
+        {
+            if (_configuration is IConfigurationRoot root)
+            {
+                root.Reload();
+            }
+        }
+    }
+}

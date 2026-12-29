@@ -1,4 +1,4 @@
-﻿using Acoes_Fiis.Data;
+using Acoes_Fiis.Data;
 using Acoes_Fiis.Services;
 using Microsoft.AspNetCore.Localization;
 using Microsoft.EntityFrameworkCore;
@@ -11,14 +11,26 @@ using static System.Runtime.InteropServices.JavaScript.JSType;
 var builder = WebApplication.CreateBuilder(args);
 
 // banco.json = central de comando do banco (Banco:Modo = Local | Azure).
-// Ordem importa: segredos e variáveis de ambiente vêm depois para poderem sobrescrever o arquivo.
+// pluggy.json + pluggy.local.json = configuração da API Meu Pluggy.
+// Ordem importa: segredos e variáveis de ambiente vêm depois para poderem sobrescrever os arquivos.
 builder.Configuration.AddJsonFile("banco.json", optional: false, reloadOnChange: false);
+builder.Configuration.AddJsonFile("pluggy.json", optional: true, reloadOnChange: true);
+builder.Configuration.AddJsonFile("pluggy.local.json", optional: true, reloadOnChange: true);
 builder.Configuration.AddUserSecrets(typeof(ConfiguracaoBanco).Assembly, optional: true);
 builder.Configuration.AddEnvironmentVariables();
 
 var banco = ConfiguracaoBanco.Carregar(builder.Configuration);
 builder.Services.AddSingleton(banco);
 Console.WriteLine($"Banco de dados em uso: {banco.Modo}");
+
+builder.Services.AddSingleton(sp =>
+    new ConfiguracaoPluggy(sp.GetRequiredService<IConfiguration>(), builder.Environment.ContentRootPath));
+
+builder.Services.AddHttpClient<PluggyService>(client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(45);
+});
+builder.Services.AddScoped<PluggyCarteiraService>();
 
 builder.Services.AddDbContext<Acoes_FiisContext>(options =>
     options.UseSqlServer(banco.ConnectionString, sql =>
