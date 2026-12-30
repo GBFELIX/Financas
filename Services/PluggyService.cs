@@ -164,6 +164,69 @@ namespace Acoes_Fiis.Services
             return todos;
         }
 
+        /// <summary>
+        /// Lista as contas bancárias e cartões de crédito de uma conexão (GET /accounts?itemId=...).
+        /// </summary>
+        public async Task<List<PluggyAccountDto>> ListarContasAsync(string itemId, CancellationToken ct = default)
+        {
+            if (string.IsNullOrWhiteSpace(itemId))
+                throw new PluggyApiException("Item ID não informado.");
+
+            var url = $"{_config.BaseUrl}/accounts?itemId={Uri.EscapeDataString(itemId.Trim())}";
+            var resp = await EnviarGetAutenticadoAsync<PluggyAccountsResponseDto>(
+                url,
+                $"buscar contas do item {itemId}",
+                ct);
+
+            return resp?.Results ?? new List<PluggyAccountDto>();
+        }
+
+        /// <summary>
+        /// Lista transações de uma conta ou cartão usando o endpoint v2 paginado por cursor (GET /v2/transactions).
+        /// </summary>
+        public async Task<List<PluggyTransactionDto>> ListarTransacoesAsync(
+            string accountId,
+            DateTime? dateFrom = null,
+            DateTime? dateTo = null,
+            CancellationToken ct = default)
+        {
+            if (string.IsNullOrWhiteSpace(accountId))
+                throw new PluggyApiException("Account ID não informado.");
+
+            var todos = new List<PluggyTransactionDto>();
+            var query = $"?accountId={Uri.EscapeDataString(accountId.Trim())}";
+            if (dateFrom.HasValue)
+            {
+                query += $"&dateFrom={dateFrom.Value:yyyy-MM-dd}";
+            }
+            if (dateTo.HasValue)
+            {
+                query += $"&dateTo={dateTo.Value:yyyy-MM-dd}";
+            }
+
+            string? proximo = query;
+            int pagina = 0;
+
+            while (!string.IsNullOrWhiteSpace(proximo) && pagina < MaxPaginasSeguranca)
+            {
+                pagina++;
+                string url = MontarUrlPaginada("/v2/transactions", proximo);
+                var page = await EnviarGetAutenticadoAsync<PluggyCursorPageResponseDto<PluggyTransactionDto>>(
+                    url,
+                    $"buscar transações da conta {accountId}",
+                    ct);
+
+                if (page?.Results != null && page.Results.Count > 0)
+                {
+                    todos.AddRange(page.Results);
+                }
+
+                proximo = page?.Next;
+            }
+
+            return todos;
+        }
+
         private string MontarUrlPaginada(string endpointPath, string nextOrQuery)
         {
             if (nextOrQuery.StartsWith("http://", StringComparison.OrdinalIgnoreCase)

@@ -1,4 +1,4 @@
-﻿@model FluxoCaixaViewModel
+@model FluxoCaixaViewModel
 
 @{
     ViewData["Title"] = "Gestão de Fluxo de Caixa";
@@ -137,6 +137,9 @@
             <a asp-controller="Exportacao" asp-action="Excel" asp-route-visao="@visaoAtual" class="btn btn-outline-success rounded-pill px-3 fw-semibold d-inline-flex align-items-center gap-2" title="Baixar planilha completa em Excel">
                 <i class="bi bi-file-earmark-excel"></i> Excel
             </a>
+            <button type="button" class="btn btn-outline-info rounded-pill px-3 fw-semibold d-inline-flex align-items-center gap-2" data-bs-toggle="modal" data-bs-target="#modalPluggyFinanceiro">
+                <i class="bi bi-plug-fill"></i> Meu Pluggy
+            </button>
             <button type="button" class="btn btn-outline-secondary rounded-pill px-3 fw-semibold d-inline-flex align-items-center gap-2" data-bs-toggle="modal" data-bs-target="#modalSimularGasto">
                 <i class="bi bi-calculator"></i> Simular gasto
             </button>
@@ -317,6 +320,7 @@
 @await Html.PartialAsync("_ModalResumoDespesas", Model)
 @await Html.PartialAsync("_ModalSimularGasto", Model)
 @await Html.PartialAsync("_NovoLancamento", Model)
+@await Html.PartialAsync("_ModalPluggyFinanceiro", Model)
 
 <script>
     // Edição: soma o acréscimo informado ao valor antes de enviar

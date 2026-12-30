@@ -1,0 +1,367 @@
+@model FluxoCaixaViewModel
+
+@{
+    string visaoAtual = ViewBag.VisaoAtual as string ?? "Gabriel";
+    string nomeVisao = visaoAtual == "Ela" ? "Suely" : visaoAtual == "Casal" ? "Casal" : "Gabriel";
+    var inicioMes = new DateTime(Model.AnoAtual, Model.MesAtual, 1);
+    var fimMes = inicioMes.AddMonths(1).AddDays(-1);
+    bool pluggyPronto = ViewBag.PluggyPronto == true;
+}
+
+<div class="modal fade" id="modalPluggyFinanceiro" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content border-0 shadow-lg rounded-4">
+            <div class="modal-header bg-dark text-white border-0 py-3">
+                <div class="d-flex align-items-center gap-2">
+                    <i class="bi bi-plug-fill text-info fs-5"></i>
+                    <div>
+                        <h5 class="modal-title fw-bold mb-0">Importar Extrato &amp; Cartão — Meu Pluggy</h5>
+                        <small class="text-white-50">Visão: <strong class="text-white">@nomeVisao</strong> · contas bancárias e faturas via Open Finance</small>
+                    </div>
+                </div>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Fechar"></button>
+            </div>
+
+            <div class="modal-body p-4">
+                @Html.AntiForgeryToken()
+
+                @if (!pluggyPronto)
+                {
+                    <div class="alert alert-warning border-0 bg-warning bg-opacity-10 rounded-3 d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3 small">
+                        <div>
+                            <i class="bi bi-exclamation-triangle-fill me-2"></i>
+                            <strong>Meu Pluggy ainda não configurado para @nomeVisao.</strong>
+                            Configure suas credenciais (Client ID, Client Secret e Item IDs) na tela da Carteira.
+                        </div>
+                        <a asp-controller="Carteiras" asp-action="Index" asp-route-visao="@visaoAtual"
+                           class="btn btn-sm btn-warning rounded-pill px-3 fw-semibold">
+                            <i class="bi bi-gear-fill me-1"></i>Ir para Carteira
+                        </a>
+                    </div>
+                }
+
+                <div id="pluggyFinAlerta" class="alert d-none rounded-3 py-2 px-3 small mb-3" role="alert"></div>
+                <div id="pluggyFinAvisosConsent" class="alert alert-warning d-none rounded-3 py-2 px-3 small mb-3" role="alert"></div>
+
+                <div class="card border mb-3">
+                    <div class="card-body py-3">
+                        <div class="row g-3 align-items-end">
+                            <div class="col-6 col-md-3">
+                                <label class="form-label" for="pluggyFinInicio">Data início</label>
+                                <input type="date" id="pluggyFinInicio" class="form-control form-control-sm"
+                                       value="@inicioMes.ToString("yyyy-MM-dd")" />
+                            </div>
+                            <div class="col-6 col-md-3">
+                                <label class="form-label" for="pluggyFinFim">Data fim</label>
+                                <input type="date" id="pluggyFinFim" class="form-control form-control-sm"
+                                       value="@fimMes.ToString("yyyy-MM-dd")" />
+                            </div>
+                            <div class="col-12 col-md-6">
+                                <div class="d-flex flex-wrap gap-3 align-items-center justify-content-between">
+                                    <div class="d-flex flex-wrap gap-3 small">
+                                        <div class="form-check mb-0">
+                                            <input class="form-check-input" type="checkbox" id="pluggyFinConta" checked>
+                                            <label class="form-check-label fw-semibold" for="pluggyFinConta">Conta</label>
+                                        </div>
+                                        <div class="form-check mb-0">
+                                            <input class="form-check-input" type="checkbox" id="pluggyFinCartao" checked>
+                                            <label class="form-check-label fw-semibold" for="pluggyFinCartao">Cartão</label>
+                                        </div>
+                                        <div class="form-check mb-0">
+                                            <input class="form-check-input" type="checkbox" id="pluggyFinDespesas" checked>
+                                            <label class="form-check-label fw-semibold" for="pluggyFinDespesas">Despesas</label>
+                                        </div>
+                                        <div class="form-check mb-0">
+                                            <input class="form-check-input" type="checkbox" id="pluggyFinEntradas" checked>
+                                            <label class="form-check-label fw-semibold" for="pluggyFinEntradas">Entradas</label>
+                                        </div>
+                                    </div>
+                                    <button type="button" id="btnPluggyFinBuscar" class="btn btn-primary btn-sm rounded-pill px-4 fw-semibold"
+                                            onclick="pluggyFinBuscar('@visaoAtual')">
+                                        <i class="bi bi-cloud-download me-1"></i>Buscar Transações
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="pluggyFinContasBox" class="row g-2 mb-3 d-none"></div>
+
+                <div id="pluggyFinPreviaWrapper" class="d-none">
+                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                        <div class="small text-muted" id="pluggyFinResumo"></div>
+                        <div class="d-flex gap-2">
+                            <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill px-3"
+                                    onclick="pluggyFinSelecionarNovas()">Só novas</button>
+                            <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill px-3"
+                                    onclick="pluggyFinSelecionarTodos(false)">Desmarcar</button>
+                        </div>
+                    </div>
+
+                    <div class="table-responsive border rounded-3" style="max-height: 380px;">
+                        <table class="table table-sm table-hover align-middle mb-0">
+                            <thead class="sticky-top bg-light">
+                                <tr>
+                                    <th class="text-center" style="width: 34px;">
+                                        <input type="checkbox" class="form-check-input" id="pluggyFinCheckAll"
+                                               onchange="pluggyFinSelecionarTodos(this.checked)" />
+                                    </th>
+                                    <th>Data</th>
+                                    <th>Descrição / Conta</th>
+                                    <th>Tipo</th>
+                                    <th>Categoria</th>
+                                    <th>Pagamento</th>
+                                    <th class="text-end">Valor</th>
+                                    <th class="text-center">Status</th>
+                                </tr>
+                            </thead>
+                            <tbody id="pluggyFinBody"></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div id="pluggyFinVazio" class="text-center py-4 text-muted small">
+                    <i class="bi bi-bank fs-2 d-block mb-2 opacity-50"></i>
+                    Escolha o período e clique em <strong>Buscar Transações</strong> para puxar movimentações de conta corrente e cartão de crédito do Meu Pluggy.
+                </div>
+            </div>
+
+            <div class="modal-footer bg-light border-top-0 rounded-bottom-4 p-3 d-flex justify-content-between">
+                <small class="text-muted"><i class="bi bi-shield-check me-1"></i>Detecção automática de duplicatas ativa</small>
+                <div class="d-flex gap-2">
+                    <button type="button" class="btn btn-secondary rounded-pill px-3" data-bs-dismiss="modal">Fechar</button>
+                    <button type="button" id="btnPluggyFinImportar" class="btn btn-success rounded-pill px-4 fw-bold d-none"
+                            onclick="pluggyFinImportar('@visaoAtual')">
+                        <i class="bi bi-check2-circle me-1"></i>Importar Selecionadas
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    let pluggyFinLista = [];
+    const pluggyFinCategorias = ['Alimentação', 'Transporte', 'Moradia', 'Farmácia', 'Saúde', 'Assinaturas', 'Lazer', 'Compras', 'Investimento', 'Salário', 'Outros'];
+    const pluggyFinPagamentos = ['Pix', 'Cartão de Crédito', 'Débito', 'Boleto', 'Transferência', 'Dinheiro'];
+
+    function pluggyFinToken() {
+        const el = document.querySelector('#modalPluggyFinanceiro input[name="__RequestVerificationToken"]')
+            || document.querySelector('input[name="__RequestVerificationToken"]');
+        return el ? el.value : '';
+    }
+
+    function pluggyFinEsc(s) {
+        return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    function pluggyFinMoeda(v) {
+        return Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+    }
+
+    function pluggyFinAlerta(tipo, msg) {
+        const el = document.getElementById('pluggyFinAlerta');
+        if (!el) return;
+        el.className = `alert alert-${tipo} rounded-3 py-2 px-3 small mb-3`;
+        el.textContent = msg;
+        el.classList.remove('d-none');
+    }
+
+    function pluggyFinRenderContas(contas) {
+        const box = document.getElementById('pluggyFinContasBox');
+        if (!box) return;
+        if (!contas || contas.length === 0) {
+            box.classList.add('d-none');
+            box.innerHTML = '';
+            return;
+        }
+        box.innerHTML = contas.map(c => `
+            <div class="col-12 col-md-4">
+                <div class="p-2 px-3 border rounded-3 d-flex justify-content-between align-items-center small">
+                    <div class="text-truncate">
+                        <div class="fw-bold text-truncate">${pluggyFinEsc(c.instituicao)}</div>
+                        <div class="text-muted text-truncate" style="font-size:.74rem;">${pluggyFinEsc(c.nomeConta)} (${pluggyFinEsc(c.dono)})</div>
+                    </div>
+                    <span class="fw-bold text-nowrap ms-2">${pluggyFinMoeda(c.saldo)}</span>
+                </div>
+            </div>`).join('');
+        box.classList.remove('d-none');
+    }
+
+    function pluggyFinRenderTabela() {
+        const tbody = document.getElementById('pluggyFinBody');
+        const wrap = document.getElementById('pluggyFinPreviaWrapper');
+        const vazio = document.getElementById('pluggyFinVazio');
+        const btnImp = document.getElementById('btnPluggyFinImportar');
+
+        if (!pluggyFinLista.length) {
+            wrap.classList.add('d-none');
+            vazio.classList.remove('d-none');
+            btnImp.classList.add('d-none');
+            return;
+        }
+
+        vazio.classList.add('d-none');
+        wrap.classList.remove('d-none');
+        btnImp.classList.remove('d-none');
+
+        tbody.innerHTML = pluggyFinLista.map((t, i) => {
+            const dataFmt = new Date(t.data).toLocaleDateString('pt-BR');
+            const badgeStatus = t.jaExiste
+                ? '<span class="badge rounded-pill text-bg-secondary">Já existe</span>'
+                : '<span class="badge rounded-pill text-bg-success">Nova</span>';
+
+            const optsCat = pluggyFinCategorias.map(c =>
+                `<option value="${c}" ${t.categoria === c ? 'selected' : ''}>${c}</option>`).join('');
+            const optsPag = pluggyFinPagamentos.map(p =>
+                `<option value="${p}" ${t.pagamento === p ? 'selected' : ''}>${p}</option>`).join('');
+
+            return `
+                <tr class="${t.jaExiste ? 'opacity-75' : ''}">
+                    <td class="text-center">
+                        <input type="checkbox" class="form-check-input pluggy-fin-check" data-idx="${i}"
+                               ${t.selecionado ? 'checked' : ''}
+                               onchange="pluggyFinLista[${i}].selecionado = this.checked; pluggyFinAtualizarBotao();" />
+                    </td>
+                    <td class="text-nowrap small">${dataFmt}</td>
+                    <td>
+                        <div class="fw-semibold small">${pluggyFinEsc(t.descricao)}</div>
+                        <div class="text-muted" style="font-size:.7rem;">${pluggyFinEsc(t.contaOrigem)}</div>
+                    </td>
+                    <td>
+                        <select class="form-select form-select-sm" style="min-width:95px;"
+                                onchange="pluggyFinLista[${i}].tipo = this.value">
+                            <option value="Despesa" ${t.tipo === 'Despesa' ? 'selected' : ''}>Despesa</option>
+                            <option value="Entrada" ${t.tipo === 'Entrada' ? 'selected' : ''}>Entrada</option>
+                        </select>
+                    </td>
+                    <td>
+                        <select class="form-select form-select-sm" style="min-width:120px;"
+                                onchange="pluggyFinLista[${i}].categoria = this.value">${optsCat}</select>
+                    </td>
+                    <td>
+                        <select class="form-select form-select-sm" style="min-width:125px;"
+                                onchange="pluggyFinLista[${i}].pagamento = this.value">${optsPag}</select>
+                    </td>
+                    <td class="text-end fw-bold text-nowrap ${t.tipo === 'Entrada' ? 'text-success' : 'text-danger'}">
+                        ${t.tipo === 'Entrada' ? '+' : '-'}${pluggyFinMoeda(t.valor)}
+                    </td>
+                    <td class="text-center">${badgeStatus}</td>
+                </tr>`;
+        }).join('');
+
+        const novas = pluggyFinLista.filter(x => !x.jaExiste).length;
+        const dup = pluggyFinLista.length - novas;
+        document.getElementById('pluggyFinResumo').innerHTML =
+            `<strong>${pluggyFinLista.length}</strong> transações · <span class="text-success fw-semibold">${novas} novas</span> · ${dup} já lançadas`;
+        pluggyFinAtualizarBotao();
+    }
+
+    function pluggyFinSelecionarTodos(marcar) {
+        pluggyFinLista.forEach(t => t.selecionado = marcar);
+        document.querySelectorAll('.pluggy-fin-check').forEach(cb => cb.checked = marcar);
+        const all = document.getElementById('pluggyFinCheckAll');
+        if (all) all.checked = marcar;
+        pluggyFinAtualizarBotao();
+    }
+
+    function pluggyFinSelecionarNovas() {
+        pluggyFinLista.forEach((t, i) => {
+            t.selecionado = !t.jaExiste;
+            const cb = document.querySelector(`.pluggy-fin-check[data-idx="${i}"]`);
+            if (cb) cb.checked = t.selecionado;
+        });
+        pluggyFinAtualizarBotao();
+    }
+
+    function pluggyFinAtualizarBotao() {
+        const btn = document.getElementById('btnPluggyFinImportar');
+        if (!btn) return;
+        const qtd = pluggyFinLista.filter(t => t.selecionado).length;
+        btn.disabled = qtd === 0;
+        btn.innerHTML = `<i class="bi bi-check2-circle me-1"></i>Importar Selecionadas (${qtd})`;
+    }
+
+    async function pluggyFinBuscar(visao) {
+        const btn = document.getElementById('btnPluggyFinBuscar');
+        const txt = btn.innerHTML;
+        btn.disabled = true;
+        btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Buscando...';
+        document.getElementById('pluggyFinAlerta')?.classList.add('d-none');
+        document.getElementById('pluggyFinAvisosConsent')?.classList.add('d-none');
+
+        try {
+            const payload = {
+                visao: visao,
+                dataInicio: document.getElementById('pluggyFinInicio').value || null,
+                dataFim: document.getElementById('pluggyFinFim').value || null,
+                incluirContaBancaria: document.getElementById('pluggyFinConta').checked,
+                incluirCartao: document.getElementById('pluggyFinCartao').checked,
+                incluirDespesas: document.getElementById('pluggyFinDespesas').checked,
+                incluirEntradas: document.getElementById('pluggyFinEntradas').checked
+            };
+
+            const resp = await fetch('/Financeiros/BuscarTransacoesPluggy', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'RequestVerificationToken': pluggyFinToken()
+                },
+                body: JSON.stringify(payload)
+            });
+
+            const dados = await resp.json();
+            pluggyFinRenderContas(dados.contas || []);
+            pluggyFinLista = dados.transacoes || [];
+            pluggyFinRenderTabela();
+
+            if (dados.avisosConsentimento && dados.avisosConsentimento.length > 0) {
+                const av = document.getElementById('pluggyFinAvisosConsent');
+                av.textContent = dados.avisosConsentimento.join(' ');
+                av.classList.remove('d-none');
+            }
+
+            pluggyFinAlerta(dados.sucesso ? 'info' : 'danger', dados.mensagem || 'Busca finalizada.');
+        } catch (err) {
+            pluggyFinAlerta('danger', 'Erro de conexão ao consultar transações no Meu Pluggy.');
+        } finally {
+            btn.disabled = false;
+            btn.innerHTML = txt;
+        }
+    }
+
+    async function pluggyFinImportar(visao) {
+        const selecionadas = pluggyFinLista.filter(t => t.selecionado);
+        if (!selecionadas.length) return;
+
+        const btn = document.getElementById('btnPluggyFinImportar');
+        const txt = btn.innerHTML;
+        btn.disabled = true;
+        btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Importando...';
+
+        try {
+            const resp = await fetch('/Financeiros/ImportarTransacoesPluggy', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'RequestVerificationToken': pluggyFinToken()
+                },
+                body: JSON.stringify({ visao: visao, transacoesSelecionadas: selecionadas })
+            });
+
+            const dados = await resp.json();
+            if (dados.sucesso) {
+                window.location.reload();
+            } else {
+                pluggyFinAlerta('danger', dados.mensagem || 'Não foi possível importar as transações.');
+                btn.disabled = false;
+                btn.innerHTML = txt;
+            }
+        } catch (err) {
+            pluggyFinAlerta('danger', 'Erro ao importar transações.');
+            btn.disabled = false;
+            btn.innerHTML = txt;
+        }
+    }
+</script>

@@ -1,5 +1,6 @@
 using Acoes_Fiis.Data;
 using Acoes_Fiis.DTOs.Carteira;
+using Acoes_Fiis.DTOs.Pluggy;
 using Acoes_Fiis.Models;
 using Acoes_Fiis.Services;
 using Microsoft.AspNetCore.Hosting;
@@ -11,6 +12,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 
 
@@ -21,6 +23,7 @@ namespace Acoes_Fiis.Controllers
         private readonly Acoes_FiisContext _context;
         private readonly FinanciamentoService _service;
         private readonly IWebHostEnvironment _env;
+        private readonly PluggyFinanceiroService _pluggyFinanceiro;
 
         private const long TamanhoMaxAnexo = 5 * 1024 * 1024;
         private static readonly string[] ExtensoesAnexo = { ".pdf", ".jpg", ".jpeg", ".png", ".webp" };
@@ -32,11 +35,16 @@ namespace Acoes_Fiis.Controllers
 
         private static string NormalizarVisao(string visao) => VisoesValidas.Contains(visao) ? visao : "Gabriel";
 
-        public FinanceirosController(Acoes_FiisContext context, FinanciamentoService service, IWebHostEnvironment env)
+        public FinanceirosController(
+            Acoes_FiisContext context,
+            FinanciamentoService service,
+            IWebHostEnvironment env,
+            PluggyFinanceiroService pluggyFinanceiro)
         {
             _context = context;
             _service = service;
             _env = env;
+            _pluggyFinanceiro = pluggyFinanceiro;
         }
 
         private string PastaAnexos => Path.Combine(_env.ContentRootPath, "App_Data", "anexos");
@@ -183,6 +191,7 @@ namespace Acoes_Fiis.Controllers
                 Variacoes = PlanejamentoFinanceiro.VariacaoCategorias(financeiroData, filtroAno, filtroMes)
             };
 
+            ViewBag.PluggyPronto = _pluggyFinanceiro.EstaProntoParaVisao(visao);
             return View(viewModel);
         }
 
@@ -858,6 +867,34 @@ namespace Acoes_Fiis.Controllers
             var tetos = await _context.OrcamentosCategoria.AsNoTracking().Where(o => o.Dono == visao).ToListAsync();
 
             return View(PlanejamentoFinanceiro.Fechar(lancamentos, tetos, a, m));
+        }
+
+        // ---------- Integração Meu Pluggy (Contas Bancárias & Cartão de Crédito) ----------
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> BuscarTransacoesPluggy([FromBody] PluggyPreviaTransacoesRequestDto? request, CancellationToken ct)
+        {
+            request ??= new PluggyPreviaTransacoesRequestDto();
+            request.Visao = NormalizarVisao(request.Visao);
+
+            var previa = await _pluggyFinanceiro.GerarPreviaTransacoesAsync(request, ct);
+            return Json(previa);
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> ImportarTransacoesPluggy([FromBody] PluggyImportarTransacoesRequestDto? request, CancellationToken ct)
+        {
+            request ??= new PluggyImportarTransacoesRequestDto();
+            request.Visao = NormalizarVisao(request.Visao);
+
+            var resultado = await _pluggyFinanceiro.ImportarTransacoesAsync(request, ct);
+            if (resultado.Sucesso && resultado.Importadas > 0)
+            {
+                TempData["Success"] = resultado.Mensagem;
+            }
+            return Json(resultado);
         }
 
         private bool FinanceiroExists(int id)

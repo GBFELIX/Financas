@@ -33,11 +33,13 @@ namespace Acoes_Fiis.Services
 
         private readonly ISaudeDao _saudeDao;
         private readonly IWebHostEnvironment _env;
+        private readonly AlertaMenuService? _alertaMenu;
 
-        public SaudeService(ISaudeDao saudeDao, IWebHostEnvironment env)
+        public SaudeService(ISaudeDao saudeDao, IWebHostEnvironment env, AlertaMenuService? alertaMenu = null)
         {
             _saudeDao = saudeDao;
             _env = env;
+            _alertaMenu = alertaMenu;
         }
 
         public static string NormalizarVisao(string? visao)
@@ -121,6 +123,7 @@ namespace Acoes_Fiis.Services
             consulta.Dono = donoNormalizado;
 
             await _saudeDao.SalvarAlteracoesAsync(ct);
+            _alertaMenu?.Invalidar();
 
             string mensagem = ehNovo
                 ? (statusNormalizado == "Agendada"
@@ -157,6 +160,7 @@ namespace Acoes_Fiis.Services
             if (valorDecimal.HasValue) consulta.Valor = valorDecimal;
 
             await _saudeDao.SalvarAlteracoesAsync(ct);
+            _alertaMenu?.Invalidar();
 
             return new ResultadoSaudeDto
             {
@@ -182,6 +186,7 @@ namespace Acoes_Fiis.Services
             string especialidade = consulta.Especialidade;
             _saudeDao.RemoverConsulta(consulta);
             await _saudeDao.SalvarAlteracoesAsync(ct);
+            _alertaMenu?.Invalidar();
 
             return new ResultadoSaudeDto
             {

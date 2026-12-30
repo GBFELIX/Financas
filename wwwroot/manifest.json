@@ -1,0 +1,52 @@
+{
+  "name": "FINANCE — Gestão Financeira & Saúde",
+  "short_name": "FINANCE",
+  "description": "Controle de patrimônio, carteira de ações e FIIs (Meu Pluggy), fluxo de caixa, veículo, dia a dia e saúde.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#0b1120",
+  "theme_color": "#131c31",
+  "lang": "pt-BR",
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Carteira",
+      "short_name": "Carteira",
+      "url": "/Carteiras",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Controle de Gastos",
+      "short_name": "Controle",
+      "url": "/Financeiros",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Saúde",
+      "short_name": "Saúde",
+      "url": "/Saude",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Dia a Dia",
+      "short_name": "Compras",
+      "url": "/DiaDia",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+    }
+  ]
+}

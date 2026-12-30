@@ -16,6 +16,9 @@ namespace Acoes_Fiis.Data
             this IServiceCollection services,
             string contentRootPath)
         {
+            // Cache em memória
+            services.AddMemoryCache();
+
             // Configurações externas
             services.AddSingleton(sp =>
                 new ConfiguracaoPluggy(sp.GetRequiredService<IConfiguration>(), contentRootPath));
@@ -24,6 +27,7 @@ namespace Acoes_Fiis.Data
             services.AddScoped<ISaudeDao, SaudeDao>();
             services.AddScoped<ICarteiraDao, CarteiraDao>();
             services.AddScoped<IAtivoReferenciaDao, AtivoReferenciaDao>();
+            services.AddScoped<IFinanceiroDao, FinanceiroDao>();
 
             // Camada Service (Regras de Negócio e Clientes HTTP)
             services.AddHttpClient<PluggyService>(client =>
@@ -31,7 +35,9 @@ namespace Acoes_Fiis.Data
                 client.Timeout = TimeSpan.FromSeconds(45);
             });
             services.AddScoped<PluggyCarteiraService>();
+            services.AddScoped<PluggyFinanceiroService>();
             services.AddScoped<SaudeService>();
+            services.AddScoped<AlertaMenuService>();
             services.AddScoped<FinanciamentoService>();
             services.AddScoped<PainelService>();
 
