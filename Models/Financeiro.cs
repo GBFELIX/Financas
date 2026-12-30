@@ -1,7 +1,8 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations.Schema;
 using System.Linq;
+using Acoes_Fiis.DTOs.Carteira;
 
 namespace Acoes_Fiis.Models
 {

@@ -1,4 +1,4 @@
-@model Acoes_Fiis.Models.CarteiraTotalViewModel
+@model Acoes_Fiis.DTOs.Carteira.CarteiraTotalViewModel
 
 @{
     ViewData["Title"] = "Minha Carteira";
@@ -24,7 +24,7 @@
     double rentabilidadeRV = totalInvestidoRV > 0 ? (double)(Model.TotalLucro / totalInvestidoRV) * 100 : 0;
     bool lucro = Model.TotalLucro >= 0;
 
-    string UrlInvestidor10(Acoes_Fiis.Models.CarteiraItemViewModel i)
+    string UrlInvestidor10(Acoes_Fiis.DTOs.Carteira.CarteiraItemViewModel i)
     {
         string t = i.Ticker.ToLower();
         if (i.TipoAtivo == "Acao") return $"https://investidor10.com.br/acoes/{t}/";

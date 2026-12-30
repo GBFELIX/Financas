@@ -23,15 +23,6 @@ var banco = ConfiguracaoBanco.Carregar(builder.Configuration);
 builder.Services.AddSingleton(banco);
 Console.WriteLine($"Banco de dados em uso: {banco.Modo}");
 
-builder.Services.AddSingleton(sp =>
-    new ConfiguracaoPluggy(sp.GetRequiredService<IConfiguration>(), builder.Environment.ContentRootPath));
-
-builder.Services.AddHttpClient<PluggyService>(client =>
-{
-    client.Timeout = TimeSpan.FromSeconds(45);
-});
-builder.Services.AddScoped<PluggyCarteiraService>();
-
 builder.Services.AddDbContext<Acoes_FiisContext>(options =>
     options.UseSqlServer(banco.ConnectionString, sql =>
     {
@@ -39,17 +30,7 @@ builder.Services.AddDbContext<Acoes_FiisContext>(options =>
         if (banco.EhAzure) sql.EnableRetryOnFailure(maxRetryCount: 5, maxRetryDelay: TimeSpan.FromSeconds(30), errorNumbersToAdd: null);
     }));
 
-//builder.Services.AddDbContext<Acoes_FiisContext>(options =>
-//    options.UseSqlite("Data Source=Planejamento.db"));
-
-//builder.Services.AddDbContext<Acoes_FiisContext>(options =>
-//    options.UseNpgsql(builder.Configuration.GetConnectionString("Acoes_FiisContext")));
-
-builder.Services.AddScoped<FinanciamentoService>();
-builder.Services.AddScoped<PainelService>();
-builder.Services.AddHostedService<AtivosBackgroundService>();
-builder.Services.AddHostedService<BackupBackgroundService>();
-//builder.Services.AddHostedService<YahooService>();
+builder.Services.AddCamadasAplicacao(builder.Environment.ContentRootPath);
 
 builder.Services.AddControllersWithViews();
 

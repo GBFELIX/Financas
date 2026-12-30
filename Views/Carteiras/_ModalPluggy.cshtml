@@ -1,9 +1,9 @@
-@model Acoes_Fiis.Models.CarteiraTotalViewModel
+@model Acoes_Fiis.DTOs.Carteira.CarteiraTotalViewModel
 
 @{
     string visaoAtual = ViewBag.VisaoAtual as string ?? "Gabriel";
     string nomeVisao = visaoAtual == "Ela" ? "Suely" : visaoAtual == "Casal" ? "Casal" : "Gabriel";
-    var pluggy = Model.Pluggy ?? new Acoes_Fiis.Models.PluggyStatusCarteiraViewModel();
+    var pluggy = Model.Pluggy ?? new Acoes_Fiis.DTOs.Pluggy.PluggyStatusCarteiraDto();
     bool pronto = pluggy.ProntoParaVisao;
 }
 

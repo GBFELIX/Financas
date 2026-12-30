@@ -92,19 +92,4 @@ namespace Acoes_Fiis.Models
 
         public DateTime DataCadastro { get; set; } = DateTime.Now;
     }
-
-    public class SaudeViewModel
-    {
-        public string VisaoAtual { get; set; } = "Gabriel";
-        public List<ConsultaMedica> ConsultasFuturas { get; set; } = new();
-        public List<ConsultaMedica> UltimasConsultas { get; set; } = new();
-        public List<DocumentoSaude> Documentos { get; set; } = new();
-        public List<ConsultaMedica> TodasConsultas { get; set; } = new();
-
-        public ConsultaMedica? ProximaConsulta { get; set; }
-        public int TotalProntuarios { get; set; }
-        public int TotalReceitas { get; set; }
-        public int TotalOutrosDocumentos { get; set; }
-        public int ConsultasProximos15Dias { get; set; }
-    }
 }

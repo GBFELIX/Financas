@@ -4,15 +4,16 @@ using System.Linq;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
+using Acoes_Fiis.DAOs.Interfaces;
 using Acoes_Fiis.Data;
+using Acoes_Fiis.DTOs.Pluggy;
 using Acoes_Fiis.Models;
-using Microsoft.EntityFrameworkCore;
 
 namespace Acoes_Fiis.Services
 {
     /// <summary>
     /// Orquestra a leitura de investimentos do Meu Pluggy, classificacao para o dominio da Carteira
-    /// (Acao, Fii, Geral/ETF/BDR, RendaFixa), previa de diferencas e sincronizacao no banco.
+    /// (Acao, Fii, Geral/ETF/BDR, RendaFixa), previa de diferencas e sincronizacao via DAOs.
     /// </summary>
     public class PluggyCarteiraService
     {
@@ -30,24 +31,27 @@ namespace Acoes_Fiis.Services
 
         private static readonly string[] DonosValidos = { "Gabriel", "Ela", "Casal" };
 
-        private readonly Acoes_FiisContext _context;
+        private readonly ICarteiraDao _carteiraDao;
+        private readonly IAtivoReferenciaDao _ativoRefDao;
         private readonly PluggyService _pluggy;
         private readonly ConfiguracaoPluggy _config;
 
         public PluggyCarteiraService(
-            Acoes_FiisContext context,
+            ICarteiraDao carteiraDao,
+            IAtivoReferenciaDao ativoRefDao,
             PluggyService pluggy,
             ConfiguracaoPluggy config)
         {
-            _context = context;
+            _carteiraDao = carteiraDao;
+            _ativoRefDao = ativoRefDao;
             _pluggy = pluggy;
             _config = config;
         }
 
-        public PluggyStatusCarteiraViewModel ObterStatusParaView(string visao)
+        public PluggyStatusCarteiraDto ObterStatusParaView(string visao)
         {
             var conexoesVisao = _config.ObterConexoesParaVisao(visao);
-            return new PluggyStatusCarteiraViewModel
+            return new PluggyStatusCarteiraDto
             {
                 TemCredenciais = _config.TemCredenciais,
                 ProntoParaVisao = _config.TemCredenciais && conexoesVisao.Count > 0,
@@ -107,11 +111,11 @@ namespace Acoes_Fiis.Services
             return (ok > 0, resumo + ".", listaStatus);
         }
 
-        public async Task<PluggyPreviaResultado> GerarPreviaAsync(
-            PluggyPreviaRequest request,
+        public async Task<PluggyPreviaResultadoDto> GerarPreviaAsync(
+            PluggyPreviaRequestDto request,
             CancellationToken ct = default)
         {
-            var resultado = new PluggyPreviaResultado();
+            var resultado = new PluggyPreviaResultadoDto();
             string visao = NormalizarVisao(request.Visao);
 
             if (!_config.TemCredenciais)
@@ -129,28 +133,13 @@ namespace Acoes_Fiis.Services
                 return resultado;
             }
 
-            // Carrega tabelas de referencia e carteira atual para classificacao e comparacao
-            var tickersAcoes = (await _context.Recomendacao.AsNoTracking().Select(x => x.Ticker).ToListAsync(ct))
-                .ToHashSet(StringComparer.OrdinalIgnoreCase);
-
-            var tickersFiis = (await _context.RecomendacaoFii.AsNoTracking().Select(x => x.Ticker).ToListAsync(ct))
-                .ToHashSet(StringComparer.OrdinalIgnoreCase);
-
-            var geraisPorTicker = (await _context.AtivosGerais.AsNoTracking()
-                    .Select(x => new { x.Ticker, x.ClasseAtivo })
-                    .ToListAsync(ct))
-                .GroupBy(x => x.Ticker, StringComparer.OrdinalIgnoreCase)
-                .ToDictionary(g => g.Key, g => g.First().ClasseAtivo, StringComparer.OrdinalIgnoreCase);
-
-            var parametro = await _context.Parametro.AsNoTracking().FirstOrDefaultAsync(ct);
+            // Carrega tabelas de referencia e carteira atual via DAOs
+            var tickersAcoes = await _ativoRefDao.ListarTickersAcoesAsync(ct);
+            var tickersFiis = await _ativoRefDao.ListarTickersFiisAsync(ct);
+            var geraisPorTicker = await _ativoRefDao.ListarClassesAtivosGeraisAsync(ct);
+            var parametro = await _carteiraDao.ObterParametroAtualAsync(somenteLeitura: true, ct);
             decimal cdiAnual = parametro?.CdiAnual > 0 ? parametro.CdiAnual : 10.50m;
-
-            var queryCarteira = _context.Carteira.AsNoTracking().AsQueryable();
-            if (visao != "Casal")
-            {
-                queryCarteira = queryCarteira.Where(x => x.Dono == visao || x.Dono == "Casal");
-            }
-            var carteiraAtual = await queryCarteira.ToListAsync(ct);
+            var carteiraAtual = await _carteiraDao.ListarPorVisaoAsync(visao, somenteLeitura: true, ct);
 
             var agregados = new Dictionary<string, AcumuladorAtivo>(StringComparer.OrdinalIgnoreCase);
             int ignorados = 0;
@@ -321,8 +310,8 @@ namespace Acoes_Fiis.Services
             return resultado;
         }
 
-        public async Task<PluggySincronizarResultado> AplicarSincronizacaoAsync(
-            PluggySincronizarRequest request,
+        public async Task<PluggySincronizarResultadoDto> AplicarSincronizacaoAsync(
+            PluggySincronizarRequestDto request,
             CancellationToken ct = default)
         {
             string visao = NormalizarVisao(request.Visao);
@@ -337,7 +326,7 @@ namespace Acoes_Fiis.Services
             }
             else
             {
-                var previa = await GerarPreviaAsync(new PluggyPreviaRequest
+                var previa = await GerarPreviaAsync(new PluggyPreviaRequestDto
                 {
                     Visao = visao,
                     IncluirAcoes = request.IncluirAcoes,
@@ -348,7 +337,7 @@ namespace Acoes_Fiis.Services
 
                 if (!previa.Sucesso)
                 {
-                    return new PluggySincronizarResultado
+                    return new PluggySincronizarResultadoDto
                     {
                         Sucesso = false,
                         Mensagem = previa.Mensagem ?? "Falha ao consultar investimentos no Meu Pluggy."
@@ -366,20 +355,20 @@ namespace Acoes_Fiis.Services
 
             if (ativosParaAplicar.Count == 0)
             {
-                return new PluggySincronizarResultado
+                return new PluggySincronizarResultadoDto
                 {
                     Sucesso = false,
                     Mensagem = "Nenhum ativo selecionado para importar na carteira."
                 };
             }
 
-            var carteiraBanco = await _context.Carteira.ToListAsync(ct);
-            var acoesBanco = await _context.Recomendacao.ToListAsync(ct);
-            var fiisBanco = await _context.RecomendacaoFii.ToListAsync(ct);
-            var geraisBanco = await _context.AtivosGerais.ToListAsync(ct);
+            var carteiraBanco = await _carteiraDao.ListarTodosAsync(somenteLeitura: false, ct);
+            var acoesBanco = await _ativoRefDao.ListarAcoesAsync(somenteLeitura: false, ct);
+            var fiisBanco = await _ativoRefDao.ListarFiisAsync(somenteLeitura: false, ct);
+            var geraisBanco = await _ativoRefDao.ListarAtivosGeraisAsync(somenteLeitura: false, ct);
 
             var agora = DateTime.Now;
-            var res = new PluggySincronizarResultado { Sucesso = true };
+            var res = new PluggySincronizarResultadoDto { Sucesso = true };
             var chavesSincronizadas = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var donosTocados = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var tiposTocados = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -423,7 +412,7 @@ namespace Acoes_Fiis.Services
                         Dono = dono
                     };
 
-                    _context.Carteira.Add(novo);
+                    _carteiraDao.Adicionar(novo);
                     carteiraBanco.Add(novo);
                     res.Inseridos++;
                 }
@@ -487,12 +476,12 @@ namespace Acoes_Fiis.Services
 
                 if (paraRemover.Count > 0)
                 {
-                    _context.Carteira.RemoveRange(paraRemover);
+                    _carteiraDao.RemoverVarios(paraRemover);
                     res.Removidos = paraRemover.Count;
                 }
             }
 
-            await _context.SaveChangesAsync(ct);
+            await _carteiraDao.SalvarAlteracoesAsync(ct);
             await _config.RegistrarUltimaSincronizacaoAsync(agora);
 
             var partes = new List<string>();
@@ -534,7 +523,7 @@ namespace Acoes_Fiis.Services
                         PrecoAtual = preco,
                         DataAtualizacao = agora
                     };
-                    _context.Recomendacao.Add(acao);
+                    _ativoRefDao.AdicionarAcao(acao);
                     acoesBanco.Add(acao);
                     return preco > 0;
                 }
@@ -559,7 +548,7 @@ namespace Acoes_Fiis.Services
                         Segmento = "Pluggy",
                         DataAtualizacao = agora
                     };
-                    _context.RecomendacaoFii.Add(fii);
+                    _ativoRefDao.AdicionarFii(fii);
                     fiisBanco.Add(fii);
                     return preco > 0;
                 }
@@ -585,7 +574,7 @@ namespace Acoes_Fiis.Services
                         Moeda = string.IsNullOrWhiteSpace(item.Moeda) ? "BRL" : item.Moeda,
                         DataAtualizacao = agora
                     };
-                    _context.AtivosGerais.Add(geral);
+                    _ativoRefDao.AdicionarAtivoGeral(geral);
                     geraisBanco.Add(geral);
                     return preco > 0;
                 }
@@ -826,7 +815,7 @@ namespace Acoes_Fiis.Services
             return null;
         }
 
-        private static bool DeveIncluirCategoria(string tipoAtivo, PluggyPreviaRequest request)
+        private static bool DeveIncluirCategoria(string tipoAtivo, PluggyPreviaRequestDto request)
         {
             return tipoAtivo switch
             {

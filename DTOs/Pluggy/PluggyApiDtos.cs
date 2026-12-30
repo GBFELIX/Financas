@@ -2,11 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Text.Json.Serialization;
 
-namespace Acoes_Fiis.Models
+namespace Acoes_Fiis.DTOs.Pluggy
 {
-    // ===== DTOs da API oficial Pluggy (https://api.pluggy.ai) =====
-
-    public class PluggyAuthRequest
+    public class PluggyAuthRequestDto
     {
         [JsonPropertyName("clientId")]
         public string ClientId { get; set; } = string.Empty;
@@ -15,13 +13,13 @@ namespace Acoes_Fiis.Models
         public string ClientSecret { get; set; } = string.Empty;
     }
 
-    public class PluggyAuthResponse
+    public class PluggyAuthResponseDto
     {
         [JsonPropertyName("apiKey")]
         public string ApiKey { get; set; } = string.Empty;
     }
 
-    public class PluggyErrorResponse
+    public class PluggyErrorResponseDto
     {
         [JsonPropertyName("code")]
         public int? Code { get; set; }
@@ -174,114 +172,12 @@ namespace Acoes_Fiis.Models
         public PluggyInvestmentInstitutionDto? Institution { get; set; }
     }
 
-    public class PluggyCursorPageResponse<T>
+    public class PluggyCursorPageResponseDto<T>
     {
         [JsonPropertyName("results")]
         public List<T> Results { get; set; } = new();
 
         [JsonPropertyName("next")]
         public string? Next { get; set; }
-    }
-
-    // ===== ViewModels / Contratos internos da Carteira =====
-
-    public class PluggyStatusCarteiraViewModel
-    {
-        public bool TemCredenciais { get; set; }
-        public bool ProntoParaVisao { get; set; }
-        public int QuantidadeConexoesVisao { get; set; }
-        public string ClientId { get; set; } = string.Empty;
-        public string BaseUrl { get; set; } = "https://api.pluggy.ai";
-        public string ItensGabrielTexto { get; set; } = string.Empty;
-        public string ItensElaTexto { get; set; } = string.Empty;
-        public string ItensCasalTexto { get; set; } = string.Empty;
-        public DateTime? UltimaSincronizacao { get; set; }
-    }
-
-    public class PluggyConexaoStatusDto
-    {
-        public string ItemId { get; set; } = string.Empty;
-        public string Dono { get; set; } = "Gabriel";
-        public string Instituicao { get; set; } = string.Empty;
-        public string Status { get; set; } = string.Empty;
-        public DateTime? UltimaAtualizacao { get; set; }
-        public DateTime? ConsentimentoExpiraEm { get; set; }
-        public bool AutorizacaoExpirada { get; set; }
-        public bool Sucesso { get; set; }
-        public string? Mensagem { get; set; }
-    }
-
-    public class PluggyAtivoPreviaDto
-    {
-        public string Ticker { get; set; } = string.Empty;
-        public string Nome { get; set; } = string.Empty;
-        public string TipoAtivo { get; set; } = "Acao"; // Acao | Fii | Geral | RendaFixa
-        public string ClasseAtivo { get; set; } = "Ação"; // Ação | FII | ETF | BDR | Renda Fixa | Outros
-        public string SubtipoPluggy { get; set; } = string.Empty;
-        public string Dono { get; set; } = "Gabriel";
-        public string Moeda { get; set; } = "BRL";
-        public int QuantidadeAtual { get; set; }
-        public int QuantidadePluggy { get; set; }
-        public decimal PrecoMedioAtual { get; set; }
-        public decimal PrecoMedioPluggy { get; set; }
-        public bool TemPrecoMedioPluggy { get; set; }
-        public decimal PrecoAtualPluggy { get; set; }
-        public decimal SaldoPluggy { get; set; }
-        public decimal? TaxaRentabilidadePluggy { get; set; }
-        public string AcaoSugerida { get; set; } = "Novo"; // Novo | Atualizar | Igual
-        public bool Selecionado { get; set; } = true;
-    }
-
-    public class PluggyPreviaRequest
-    {
-        public string Visao { get; set; } = "Gabriel";
-        public bool IncluirAcoes { get; set; } = true;
-        public bool IncluirFiis { get; set; } = true;
-        public bool IncluirEtfsBdrs { get; set; } = true;
-        public bool IncluirRendaFixa { get; set; } = false;
-    }
-
-    public class PluggyPreviaResultado
-    {
-        public bool Sucesso { get; set; }
-        public string? Mensagem { get; set; }
-        public List<PluggyConexaoStatusDto> Conexoes { get; set; } = new();
-        public List<PluggyAtivoPreviaDto> Ativos { get; set; } = new();
-        public int TotalIgnorados { get; set; }
-        public int Novos => Ativos.FindAll(a => a.AcaoSugerida == "Novo").Count;
-        public int Atualizaveis => Ativos.FindAll(a => a.AcaoSugerida == "Atualizar").Count;
-        public int Iguais => Ativos.FindAll(a => a.AcaoSugerida == "Igual").Count;
-    }
-
-    public class PluggySincronizarRequest
-    {
-        public string Visao { get; set; } = "Gabriel";
-        public bool AtualizarPrecoMedioExistente { get; set; } = false;
-        public bool RemoverAusentes { get; set; } = false;
-        public bool IncluirAcoes { get; set; } = true;
-        public bool IncluirFiis { get; set; } = true;
-        public bool IncluirEtfsBdrs { get; set; } = true;
-        public bool IncluirRendaFixa { get; set; } = false;
-        public List<PluggyAtivoPreviaDto>? AtivosSelecionados { get; set; }
-    }
-
-    public class PluggySincronizarResultado
-    {
-        public bool Sucesso { get; set; }
-        public string Mensagem { get; set; } = string.Empty;
-        public int Inseridos { get; set; }
-        public int Atualizados { get; set; }
-        public int Removidos { get; set; }
-        public int CotacoesAtualizadas { get; set; }
-    }
-
-    public class PluggySalvarConfigRequest
-    {
-        public string ClientId { get; set; } = string.Empty;
-        public string? ClientSecret { get; set; }
-        public string? BaseUrl { get; set; }
-        public string? ItensGabriel { get; set; }
-        public string? ItensEla { get; set; }
-        public string? ItensCasal { get; set; }
     }
 }

@@ -1,4 +1,6 @@
 using Acoes_Fiis.Data;
+using Acoes_Fiis.DTOs.Carteira;
+using Acoes_Fiis.DTOs.Pluggy;
 using Acoes_Fiis.Models;
 using Acoes_Fiis.Services;
 using Microsoft.AspNetCore.Mvc;
@@ -2009,7 +2011,7 @@ namespace Acoes_Fiis.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> SalvarConfiguracaoPluggy([FromBody] PluggySalvarConfigRequest? request)
+        public async Task<IActionResult> SalvarConfiguracaoPluggy([FromBody] PluggySalvarConfigRequestDto? request)
         {
             if (request == null || string.IsNullOrWhiteSpace(request.ClientId))
             {
@@ -2057,9 +2059,9 @@ namespace Acoes_Fiis.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> BuscarInvestimentosPluggy([FromBody] PluggyPreviaRequest? request, CancellationToken ct)
+        public async Task<IActionResult> BuscarInvestimentosPluggy([FromBody] PluggyPreviaRequestDto? request, CancellationToken ct)
         {
-            request ??= new PluggyPreviaRequest();
+            request ??= new PluggyPreviaRequestDto();
             request.Visao = NormalizarVisao(request.Visao);
 
             var previa = await _pluggyCarteira.GerarPreviaAsync(request, ct);
@@ -2068,9 +2070,9 @@ namespace Acoes_Fiis.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> SincronizarPluggy([FromBody] PluggySincronizarRequest? request, CancellationToken ct)
+        public async Task<IActionResult> SincronizarPluggy([FromBody] PluggySincronizarRequestDto? request, CancellationToken ct)
         {
-            request ??= new PluggySincronizarRequest();
+            request ??= new PluggySincronizarRequestDto();
             request.Visao = NormalizarVisao(request.Visao);
 
             try
@@ -2084,7 +2086,7 @@ namespace Acoes_Fiis.Controllers
             }
             catch (Exception ex)
             {
-                return Json(new PluggySincronizarResultado
+                return Json(new PluggySincronizarResultadoDto
                 {
                     Sucesso = false,
                     Mensagem = $"Erro ao sincronizar com o Meu Pluggy: {ex.Message}"

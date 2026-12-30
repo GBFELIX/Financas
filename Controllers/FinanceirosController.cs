@@ -1,4 +1,5 @@
-﻿using Acoes_Fiis.Data;
+using Acoes_Fiis.Data;
+using Acoes_Fiis.DTOs.Carteira;
 using Acoes_Fiis.Models;
 using Acoes_Fiis.Services;
 using Microsoft.AspNetCore.Hosting;

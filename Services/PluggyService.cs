@@ -7,7 +7,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Acoes_Fiis.Data;
-using Acoes_Fiis.Models;
+using Acoes_Fiis.DTOs.Pluggy;
 
 namespace Acoes_Fiis.Services
 {
@@ -84,7 +84,7 @@ namespace Acoes_Fiis.Services
                 }
 
                 var url = $"{_config.BaseUrl}/auth";
-                using var response = await _http.PostAsJsonAsync(url, new PluggyAuthRequest
+                using var response = await _http.PostAsJsonAsync(url, new PluggyAuthRequestDto
                 {
                     ClientId = clientId,
                     ClientSecret = clientSecret
@@ -95,7 +95,7 @@ namespace Acoes_Fiis.Services
                     throw await CriarExcecaoAsync(response, "autenticar no Meu Pluggy", ct);
                 }
 
-                var auth = await response.Content.ReadFromJsonAsync<PluggyAuthResponse>(JsonOptions, ct);
+                var auth = await response.Content.ReadFromJsonAsync<PluggyAuthResponseDto>(JsonOptions, ct);
                 if (auth == null || string.IsNullOrWhiteSpace(auth.ApiKey))
                 {
                     throw new PluggyApiException("A API da Pluggy não retornou um apiKey válido.");
@@ -148,7 +148,7 @@ namespace Acoes_Fiis.Services
             {
                 pagina++;
                 string url = MontarUrlPaginada("/v2/investments", proximo);
-                var page = await EnviarGetAutenticadoAsync<PluggyCursorPageResponse<PluggyInvestmentDto>>(
+                var page = await EnviarGetAutenticadoAsync<PluggyCursorPageResponseDto<PluggyInvestmentDto>>(
                     url,
                     $"buscar investimentos do item {itemId}",
                     ct);
@@ -224,13 +224,13 @@ namespace Acoes_Fiis.Services
             CancellationToken ct)
         {
             string? body = null;
-            PluggyErrorResponse? err = null;
+            PluggyErrorResponseDto? err = null;
             try
             {
                 body = await response.Content.ReadAsStringAsync(ct);
                 if (!string.IsNullOrWhiteSpace(body))
                 {
-                    err = JsonSerializer.Deserialize<PluggyErrorResponse>(body, JsonOptions);
+                    err = JsonSerializer.Deserialize<PluggyErrorResponseDto>(body, JsonOptions);
                 }
             }
             catch
