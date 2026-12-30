@@ -75,6 +75,7 @@
     }
 </style>
     <link rel="stylesheet" href="~/css/dark.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/mobile.css" asp-append-version="true" />
 </head>
 <body>
     @using Acoes_Fiis.Data
@@ -130,9 +131,15 @@
                     <i class="bi bi-wallet2 me-2"></i> FINANCE
                 </a>
 
-                <button class="navbar-toggler border-0" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav">
-                    <span class="navbar-toggler-icon"></span>
-                </button>
+                <div class="d-flex align-items-center gap-2 d-lg-none">
+                    <button type="button" data-theme-toggle class="btn btn-outline-secondary btn-theme-toggle shadow-sm"
+                            title="Alternar entre modo escuro e claro" aria-label="Alternar tema">
+                        <i class="bi bi-sun-fill text-warning" data-theme-icon></i>
+                    </button>
+                    <button class="navbar-toggler border-0" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav" aria-label="Abrir menu">
+                        <span class="navbar-toggler-icon"></span>
+                    </button>
+                </div>
 
                 <div class="collapse navbar-collapse" id="navbarNav">
                     <ul class="navbar-nav me-auto mb-2 mb-lg-0">
@@ -200,9 +207,9 @@
                             </button>
                         </div>
 
-                        <button type="button" id="btnAlternarTema" class="btn btn-outline-secondary btn-theme-toggle shadow-sm"
+                        <button type="button" id="btnAlternarTema" data-theme-toggle class="btn btn-outline-secondary btn-theme-toggle shadow-sm d-none d-lg-inline-flex"
                                 title="Alternar entre modo escuro e claro" aria-label="Alternar tema">
-                            <i class="bi bi-sun-fill text-warning" id="iconeTema"></i>
+                            <i class="bi bi-sun-fill text-warning" id="iconeTema" data-theme-icon></i>
                         </button>
                     </div>
 
@@ -244,19 +251,18 @@
     <script>
         (function () {
             function aplicarVisualBotaoTema(tema) {
-                const icone = document.getElementById('iconeTema');
-                const btn = document.getElementById('btnAlternarTema');
-                if (!icone || !btn) return;
-
-                if (tema === 'dark') {
-                    icone.className = 'bi bi-sun-fill text-warning';
-                    btn.title = 'Mudar para modo claro';
-                    btn.setAttribute('aria-label', 'Mudar para modo claro');
-                } else {
-                    icone.className = 'bi bi-moon-stars-fill text-primary';
-                    btn.title = 'Mudar para modo escuro';
-                    btn.setAttribute('aria-label', 'Mudar para modo escuro');
-                }
+                document.querySelectorAll('[data-theme-toggle]').forEach(btn => {
+                    const icone = btn.querySelector('[data-theme-icon]');
+                    if (tema === 'dark') {
+                        if (icone) icone.className = 'bi bi-sun-fill text-warning';
+                        btn.title = 'Mudar para modo claro';
+                        btn.setAttribute('aria-label', 'Mudar para modo claro');
+                    } else {
+                        if (icone) icone.className = 'bi bi-moon-stars-fill text-primary';
+                        btn.title = 'Mudar para modo escuro';
+                        btn.setAttribute('aria-label', 'Mudar para modo escuro');
+                    }
+                });
             }
 
             function aplicarCoresGraficos(tema) {
@@ -283,13 +289,12 @@
                 aplicarVisualBotaoTema(atual);
                 aplicarCoresGraficos(atual);
 
-                const btn = document.getElementById('btnAlternarTema');
-                if (btn) {
+                document.querySelectorAll('[data-theme-toggle]').forEach(btn => {
                     btn.addEventListener('click', function () {
                         const temaAtual = document.documentElement.getAttribute('data-bs-theme') || 'dark';
                         definirTema(temaAtual === 'dark' ? 'light' : 'dark');
                     });
-                }
+                });
             });
         })();
 

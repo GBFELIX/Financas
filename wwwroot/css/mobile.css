@@ -1,0 +1,364 @@
+/* ==========================================================================
+   Responsividade Mobile & Tablet (<= 991.98px e <= 575.98px)
+   Garante que todas as telas, menus, botões, tabelas e modais funcionem
+   corretamente em smartphones sem corte horizontal nem elementos espremidos.
+   ========================================================================== */
+
+html,
+body {
+    max-width: 100%;
+    overflow-x: clip;
+}
+
+/* Rolagem horizontal suave para todas as tabelas largas */
+.table-responsive {
+    -webkit-overflow-scrolling: touch;
+    max-width: 100%;
+}
+
+/* Evita que alertas flutuantes estourem a largura da tela */
+.notificacao-topo {
+    max-width: calc(100vw - 24px) !important;
+}
+
+/* ===== Tablets e celulares (<= 991.98px — menu colapsado) ===== */
+@media (max-width: 991.98px) {
+    .navbar {
+        padding-top: .65rem !important;
+        padding-bottom: .65rem !important;
+    }
+
+    .navbar-collapse {
+        margin-top: .75rem;
+        padding-top: .75rem;
+        border-top: 1px solid var(--bs-border-color-translucent);
+    }
+
+    .navbar-nav {
+        gap: .2rem;
+    }
+
+    .navbar-nav .nav-link {
+        padding: .6rem .85rem !important;
+        margin: 0 !important;
+        display: flex;
+        align-items: center;
+    }
+
+    /* Badge de alerta (Veículo / Saúde) alinhada ao lado do texto no menu mobile */
+    .navbar-nav .nav-link .position-absolute.translate-middle {
+        position: static !important;
+        transform: none !important;
+        margin-top: 0 !important;
+        margin-left: .5rem !important;
+    }
+
+    /* Seletor de perfil Gabriel / Susu / Casal ocupa toda a largura no menu aberto */
+    .selector-perfil {
+        width: 100%;
+        margin: .75rem 0 !important;
+        justify-content: space-between;
+    }
+
+    .selector-perfil .btn-group {
+        flex: 1 1 auto;
+        display: flex;
+    }
+
+    .selector-perfil .btn-group .btn {
+        flex: 1 1 0;
+        padding: .5rem .4rem;
+        font-size: .82rem;
+        white-space: nowrap;
+    }
+
+    /* Links secundários (AÇÕES / FIIS / CRIPTO/BDR) em linha horizontal no mobile */
+    .navbar-nav.border-start {
+        border-left: 0 !important;
+        border-top: 1px solid var(--bs-border-color-translucent);
+        padding-left: 0 !important;
+        padding-top: .65rem;
+        margin-top: .25rem;
+        flex-direction: row !important;
+        flex-wrap: wrap;
+        gap: .4rem;
+    }
+
+    .navbar-nav.border-start .nav-item {
+        flex: 1 1 auto;
+        text-align: center;
+    }
+
+    .navbar-nav.border-start .nav-link {
+        justify-content: center;
+        border: 1px solid var(--bs-border-color-translucent);
+        font-weight: 700;
+        font-size: .78rem !important;
+        padding: .45rem .6rem !important;
+    }
+
+    /* Recupera espaço lateral quando uma view usa .container dentro do .container do _Layout */
+    .container > main > .container {
+        padding-left: 0 !important;
+        padding-right: 0 !important;
+    }
+
+    /* Dropdowns não vazam para fora da tela */
+    .dropdown-menu {
+        max-width: calc(100vw - 24px) !important;
+    }
+}
+
+/* ===== Smartphones (<= 575.98px) ===== */
+@media (max-width: 575.98px) {
+    body {
+        font-size: .92rem;
+    }
+
+    .container {
+        padding-left: 12px;
+        padding-right: 12px;
+    }
+
+    .container > main > .container {
+        margin-top: .75rem !important;
+    }
+
+    footer {
+        margin-top: 2rem !important;
+        padding: 14px 0 !important;
+    }
+
+    /* Notificação flutuante segura em telas 320px-430px */
+    .notificacao-topo {
+        min-width: 0 !important;
+        width: calc(100vw - 24px) !important;
+        padding: .75rem 1rem !important;
+        font-size: .85rem;
+    }
+
+    /* Evita zoom automático do iOS ao focar inputs */
+    input.form-control,
+    select.form-select,
+    textarea.form-control {
+        font-size: 16px;
+    }
+    input.form-control-sm,
+    select.form-select-sm {
+        font-size: 14px;
+    }
+
+    /* Cabeçalhos de página: título + barra de botões adaptada */
+    .cart-page > .d-flex.mb-4,
+    .fin-page > .d-flex.mb-4,
+    .saude-page > .d-flex.mb-4,
+    .painel-page > .d-flex.mb-4 {
+        gap: .85rem !important;
+        margin-bottom: 1.25rem !important;
+    }
+
+    /* Grupos de botões no cabeçalho ocupam largura total de forma organizada */
+    .cart-page > .d-flex.mb-4 > .d-flex.flex-wrap,
+    .fin-page > .d-flex.mb-4 > .d-flex.flex-wrap,
+    .saude-page > .d-flex.mb-4 > .d-flex.flex-wrap {
+        width: 100%;
+        gap: .5rem !important;
+    }
+
+    .cart-page > .d-flex.mb-4 > .d-flex.flex-wrap > .btn,
+    .cart-page > .d-flex.mb-4 > .d-flex.flex-wrap > a.btn,
+    .cart-page > .d-flex.mb-4 > .d-flex.flex-wrap > .dropdown,
+    .fin-page > .d-flex.mb-4 > .d-flex.flex-wrap > .btn,
+    .fin-page > .d-flex.mb-4 > .d-flex.flex-wrap > a.btn,
+    .saude-page > .d-flex.mb-4 > .d-flex.flex-wrap > .btn {
+        flex: 1 1 calc(50% - .35rem);
+        justify-content: center;
+        font-size: .8rem;
+        padding: .5rem .65rem !important;
+        white-space: nowrap;
+    }
+
+    .cart-page > .d-flex.mb-4 > .d-flex.flex-wrap > .dropdown > .btn {
+        width: 100%;
+        justify-content: center;
+        font-size: .8rem;
+        padding: .5rem .65rem !important;
+    }
+
+    /* Botão principal de ação (Adicionar Ativo / Lançar gasto / Agendar Consulta) em destaque 100% */
+    .cart-page > .d-flex.mb-4 > .d-flex.flex-wrap > .btn-success,
+    .fin-page > .d-flex.mb-4 > .d-flex.flex-wrap > .btn-primary,
+    .saude-page > .d-flex.mb-4 > .d-flex.flex-wrap > .btn-primary,
+    .painel-page > .d-flex.mb-4 > a.btn {
+        flex: 1 1 100%;
+        width: 100%;
+        justify-content: center;
+    }
+
+    /* Navegador de mês na tela Controle de Gastos */
+    .fin-page .nav-mes {
+        width: 100%;
+        flex: 1 1 100%;
+        justify-content: space-between;
+    }
+    .fin-page .nav-mes form {
+        flex: 1 1 auto;
+        justify-content: center;
+    }
+    .fin-page .nav-mes select[name="mes"] {
+        width: auto !important;
+        flex: 1 1 auto;
+        min-width: 100px;
+    }
+    .fin-page .nav-mes input[name="ano"] {
+        width: 74px !important;
+    }
+
+    /* KPIs mais compactos para valores grandes caberem sem quebrar */
+    .cart-page .kpi-card,
+    .fin-page .kpi-card,
+    .painel-page .kpi-card,
+    .saude-page .kpi-card {
+        padding: 1rem !important;
+    }
+
+    .cart-page .kpi-value,
+    .fin-page .kpi-value,
+    .painel-page .kpi-value,
+    .saude-page .kpi-value {
+        font-size: 1.3rem !important;
+    }
+
+    .home-page .fs-4 {
+        font-size: 1.15rem !important;
+    }
+
+    .home-page h2 {
+        font-size: 1.4rem;
+    }
+
+    .home-page .card.p-4 {
+        padding: 1.25rem !important;
+    }
+
+    /* Painéis e cabeçalhos de tabela */
+    .cart-page .panel-header,
+    .fin-page .panel-header,
+    .painel-page .panel-header,
+    .saude-page .panel-header {
+        padding: .75rem .9rem !important;
+    }
+
+    /* Campos de filtro em largura total no celular */
+    #filtroTexto,
+    #filtroUltimasConsultas,
+    #filtroDocumentosTexto {
+        width: 100% !important;
+    }
+
+    .fin-page .panel-header > .position-relative,
+    .saude-page .panel-header > .d-flex {
+        width: 100%;
+    }
+
+    /* Filtros de tipo de documento na tela Saúde com quebra limpa */
+    .saude-page .btn-group[aria-label="Filtrar tipo de documento"] {
+        display: flex;
+        flex-wrap: wrap;
+        width: 100%;
+        gap: .25rem;
+    }
+    .saude-page .btn-group[aria-label="Filtrar tipo de documento"] .btn {
+        flex: 1 1 auto;
+        border-radius: 999px !important;
+        margin-left: 0 !important;
+        font-size: .75rem;
+    }
+
+    .saude-page .nav-pills {
+        display: flex;
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        padding-bottom: .25rem;
+    }
+    .saude-page .nav-pills .nav-link {
+        white-space: nowrap;
+        font-size: .82rem;
+        padding: .45rem .8rem;
+    }
+
+    /* Tabelas mais compactas no celular */
+    .tbl thead th,
+    .tbl tbody td,
+    .tbl tfoot td {
+        padding: .5rem .55rem !important;
+        font-size: .8rem;
+    }
+
+    /* Colunas sticky em Ações / FIIs / Cripto não ocupam metade da tela */
+    .sticky-col {
+        max-width: 115px;
+    }
+
+    /* Gráficos do Painel com altura proporcional */
+    .painel-page .chart-box {
+        height: 215px !important;
+    }
+
+    /* Tela de Veículo / Financiamento */
+    .header-gradient {
+        padding: 1rem !important;
+    }
+    .header-gradient .display-6 {
+        font-size: 1.45rem !important;
+    }
+
+    /* Modais: máximo aproveitamento da tela do celular */
+    .modal-dialog {
+        margin: .5rem !important;
+        max-width: calc(100vw - 1rem) !important;
+    }
+
+    .modal-header {
+        padding: .85rem 1rem !important;
+        flex-wrap: wrap;
+        gap: .5rem;
+    }
+
+    .modal-body {
+        padding: 1rem !important;
+    }
+
+    .modal-footer {
+        padding: .75rem 1rem !important;
+        flex-wrap: wrap;
+    }
+
+    .modal-footer > .btn,
+    .modal-footer > .d-flex {
+        width: 100%;
+        justify-content: flex-end;
+    }
+
+    /* Header com filtros em _ModalHistoricoAtivos */
+    #modalHistoricoAtivos .modal-header .d-flex[style*="min-width"] {
+        min-width: 0 !important;
+        width: 100%;
+        margin: 0 !important;
+        flex-wrap: wrap;
+    }
+
+    /* Cards do Radar de Aporte em 1 coluna limpa no celular */
+    #modalRadarAporte .hover-shadow {
+        flex: 1 1 100% !important;
+        min-width: 0 !important;
+        aspect-ratio: auto !important;
+    }
+
+    /* Dia a Dia: controles de quantidade confortáveis */
+    .dd-row {
+        padding: .6rem .75rem !important;
+        gap: .5rem !important;
+    }
+}
