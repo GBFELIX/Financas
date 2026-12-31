@@ -2018,42 +2018,57 @@ namespace Acoes_Fiis.Controllers
                 return Json(new { sucesso = false, mensagem = "Dados inválidos." });
             }
 
-            bool informouGabriel = !string.IsNullOrWhiteSpace(request.ClientId);
-            bool informouEla = !string.IsNullOrWhiteSpace(request.ClientIdEla);
+            string visao = NormalizarVisao(request.Visao ?? "Casal");
+            bool editaGabriel = visao != "Ela";
+            bool editaEla = visao != "Gabriel";
+            bool editaCasal = visao == "Casal";
 
-            if (!informouGabriel && !informouEla)
+            bool informouGabriel = editaGabriel && !string.IsNullOrWhiteSpace(request.ClientId);
+            bool informouEla = editaEla && !string.IsNullOrWhiteSpace(request.ClientIdEla);
+
+            if (visao == "Gabriel")
             {
-                return Json(new { sucesso = false, mensagem = "Informe pelo menos um Client ID (Gabriel ou Suely) obtido no Meu Pluggy." });
+                if (!informouGabriel)
+                    return Json(new { sucesso = false, mensagem = "Informe o Client ID do Gabriel obtido no Meu Pluggy." });
+                if (string.IsNullOrWhiteSpace(request.ClientSecret) && !_pluggyConfig.TemCredenciaisGabriel)
+                    return Json(new { sucesso = false, mensagem = "Informe o Client Secret do Gabriel na primeira configuração." });
             }
-
-            if (informouGabriel && string.IsNullOrWhiteSpace(request.ClientSecret) && !_pluggyConfig.TemCredenciaisGabriel)
+            else if (visao == "Ela")
             {
-                return Json(new { sucesso = false, mensagem = "Informe o Client Secret do Gabriel na primeira configuração." });
+                if (informouEla && string.IsNullOrWhiteSpace(request.ClientSecretEla) && !_pluggyConfig.TemCredenciaisEla)
+                    return Json(new { sucesso = false, mensagem = "Informe o Client Secret da Suely na primeira configuração." });
+                if (!informouEla && !_pluggyConfig.TemCredenciaisGabriel)
+                    return Json(new { sucesso = false, mensagem = "Informe o Client ID e o Client Secret da Suely obtidos no Meu Pluggy." });
             }
-
-            if (informouEla && string.IsNullOrWhiteSpace(request.ClientSecretEla) && !_pluggyConfig.TemCredenciaisEla)
+            else
             {
-                return Json(new { sucesso = false, mensagem = "Informe o Client Secret da Suely na primeira configuração." });
+                if (!informouGabriel && !informouEla)
+                    return Json(new { sucesso = false, mensagem = "Informe pelo menos um Client ID (Gabriel ou Suely) obtido no Meu Pluggy." });
+                if (informouGabriel && string.IsNullOrWhiteSpace(request.ClientSecret) && !_pluggyConfig.TemCredenciaisGabriel)
+                    return Json(new { sucesso = false, mensagem = "Informe o Client Secret do Gabriel na primeira configuração." });
+                if (informouEla && string.IsNullOrWhiteSpace(request.ClientSecretEla) && !_pluggyConfig.TemCredenciaisEla)
+                    return Json(new { sucesso = false, mensagem = "Informe o Client Secret da Suely na primeira configuração." });
             }
 
             try
             {
                 await _pluggyConfig.SalvarConfiguracaoLocalAsync(
-                    request.ClientId,
-                    request.ClientSecret,
-                    ConfiguracaoPluggy.SepararIds(request.ItensGabriel),
-                    ConfiguracaoPluggy.SepararIds(request.ItensEla),
-                    ConfiguracaoPluggy.SepararIds(request.ItensCasal),
-                    request.BaseUrl,
-                    request.ClientIdEla,
-                    request.ClientSecretEla);
+                    clientId: editaGabriel ? (request.ClientId ?? string.Empty) : null,
+                    clientSecret: editaGabriel ? request.ClientSecret : null,
+                    itensGabriel: editaGabriel ? ConfiguracaoPluggy.SepararIds(request.ItensGabriel) : null,
+                    itensEla: editaEla ? ConfiguracaoPluggy.SepararIds(request.ItensEla) : null,
+                    itensCasal: editaCasal ? ConfiguracaoPluggy.SepararIds(request.ItensCasal) : null,
+                    baseUrl: request.BaseUrl,
+                    clientIdEla: editaEla ? (request.ClientIdEla ?? string.Empty) : null,
+                    clientSecretEla: editaEla ? request.ClientSecretEla : null);
 
                 _pluggyService.InvalidarCacheToken();
 
+                string nomePerfil = visao == "Ela" ? "da Suely" : visao == "Gabriel" ? "do Gabriel" : "do Casal";
                 return Json(new
                 {
                     sucesso = true,
-                    mensagem = "Configuração do Meu Pluggy salva localmente em pluggy.local.json (ignorado pelo Git).",
+                    mensagem = $"Configuração do Meu Pluggy ({nomePerfil}) salva localmente em pluggy.local.json.",
                     temCredenciais = _pluggyConfig.TemCredenciais,
                     temCredenciaisGabriel = _pluggyConfig.TemCredenciaisGabriel,
                     temCredenciaisEla = _pluggyConfig.TemCredenciaisEla

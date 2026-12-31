@@ -237,11 +237,11 @@ namespace Acoes_Fiis.Data
         }
 
         public async Task SalvarConfiguracaoLocalAsync(
-            string clientId,
+            string? clientId,
             string? clientSecret,
-            IEnumerable<string> itensGabriel,
-            IEnumerable<string> itensEla,
-            IEnumerable<string> itensCasal,
+            IEnumerable<string>? itensGabriel,
+            IEnumerable<string>? itensEla,
+            IEnumerable<string>? itensCasal,
             string? baseUrl = null,
             string? clientIdEla = null,
             string? clientSecretEla = null)
@@ -252,16 +252,30 @@ namespace Acoes_Fiis.Data
                 var atual = LerArquivoLocalSeguro() ?? new PluggyLocalFileModel();
                 var sec = atual.Pluggy ?? new PluggyLocalSection();
 
-                sec.BaseUrl = string.IsNullOrWhiteSpace(baseUrl) ? UrlPadrao : baseUrl.Trim().TrimEnd('/');
-                sec.ClientId = (clientId ?? string.Empty).Trim();
+                if (!string.IsNullOrWhiteSpace(baseUrl))
+                {
+                    sec.BaseUrl = baseUrl.Trim().TrimEnd('/');
+                }
+                else if (string.IsNullOrWhiteSpace(sec.BaseUrl))
+                {
+                    sec.BaseUrl = UrlPadrao;
+                }
 
-                // Se o usuario nao redigitou o secret, preserva o ja salvo localmente
+                // Atualiza credenciais do Gabriel somente quando informadas no payload
+                if (clientId != null)
+                {
+                    sec.ClientId = clientId.Trim();
+                    if (string.IsNullOrWhiteSpace(sec.ClientId))
+                    {
+                        sec.ClientSecret = string.Empty;
+                    }
+                }
                 if (!string.IsNullOrWhiteSpace(clientSecret))
                 {
                     sec.ClientSecret = clientSecret.Trim();
                 }
 
-                // Credenciais opcionais da conta Meu Pluggy da Suely
+                // Atualiza credenciais da Suely somente quando informadas no payload
                 if (clientIdEla != null)
                 {
                     sec.ClientIdEla = clientIdEla.Trim();
@@ -275,12 +289,15 @@ namespace Acoes_Fiis.Data
                     sec.ClientSecretEla = clientSecretEla.Trim();
                 }
 
-                sec.Conexoes = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase)
-                {
-                    ["Gabriel"] = NormalizarListaIds(itensGabriel),
-                    ["Ela"] = NormalizarListaIds(itensEla),
-                    ["Casal"] = NormalizarListaIds(itensCasal)
-                };
+                sec.Conexoes ??= new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+                if (itensGabriel != null) sec.Conexoes["Gabriel"] = NormalizarListaIds(itensGabriel);
+                else if (!sec.Conexoes.ContainsKey("Gabriel")) sec.Conexoes["Gabriel"] = ObterItemIdsDiretos("Gabriel");
+
+                if (itensEla != null) sec.Conexoes["Ela"] = NormalizarListaIds(itensEla);
+                else if (!sec.Conexoes.ContainsKey("Ela")) sec.Conexoes["Ela"] = ObterItemIdsDiretos("Ela");
+
+                if (itensCasal != null) sec.Conexoes["Casal"] = NormalizarListaIds(itensCasal);
+                else if (!sec.Conexoes.ContainsKey("Casal")) sec.Conexoes["Casal"] = ObterItemIdsDiretos("Casal");
 
                 atual.Pluggy = sec;
                 await EscreverArquivoLocalAsync(atual);

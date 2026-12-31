@@ -102,7 +102,8 @@ namespace Acoes_Fiis.DTOs.Pluggy
 
     public class PluggySalvarConfigRequestDto
     {
-        public string ClientId { get; set; } = string.Empty;
+        public string? Visao { get; set; }
+        public string? ClientId { get; set; }
         public string? ClientSecret { get; set; }
         public string? ClientIdEla { get; set; }
         public string? ClientSecretEla { get; set; }

@@ -78,14 +78,25 @@ namespace Acoes_Fiis.Services
 
             try
             {
-                if (_config.TemCredenciaisGabriel)
-                    await _pluggy.ObterApiKeyAsync(forcarRenovacao: true, ct, dono: "Gabriel");
-
-                if (_config.TemCredenciaisEla)
+                if (visao == "Ela")
+                {
                     await _pluggy.ObterApiKeyAsync(forcarRenovacao: true, ct, dono: "Ela");
+                }
+                else if (visao == "Gabriel")
+                {
+                    await _pluggy.ObterApiKeyAsync(forcarRenovacao: true, ct, dono: "Gabriel");
+                }
+                else
+                {
+                    if (_config.TemCredenciaisGabriel)
+                        await _pluggy.ObterApiKeyAsync(forcarRenovacao: true, ct, dono: "Gabriel");
 
-                if (!_config.TemCredenciaisGabriel && !_config.TemCredenciaisEla)
-                    await _pluggy.ObterApiKeyAsync(forcarRenovacao: true, ct, dono: visao);
+                    if (_config.TemCredenciaisEla)
+                        await _pluggy.ObterApiKeyAsync(forcarRenovacao: true, ct, dono: "Ela");
+
+                    if (!_config.TemCredenciaisGabriel && !_config.TemCredenciaisEla)
+                        await _pluggy.ObterApiKeyAsync(forcarRenovacao: true, ct, dono: "Casal");
+                }
             }
             catch (Exception ex)
             {
