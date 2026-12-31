@@ -14,6 +14,11 @@
     var anoParaProximoMes = Model.MesAtual == 12 ? Model.AnoAtual + 1 : Model.AnoAtual;
 
     var entradas = Model.Lancamentos.Where(x => x.Tipo == "Entrada").OrderBy(x => x.Data).ToList();
+    var entradasAgrupadas = entradas
+        .GroupBy(x => (x.Descricao ?? string.Empty).Trim(), StringComparer.OrdinalIgnoreCase)
+        .Select(g => g.OrderBy(x => x.Data).ToList())
+        .OrderBy(g => g[0].Data)
+        .ToList();
     var despesasPorCategoria = Model.Lancamentos
         .Where(x => x.Tipo == "Despesa")
         .GroupBy(x => string.IsNullOrWhiteSpace(x.Categoria) ? "Outros" : x.Categoria)
@@ -307,14 +312,89 @@
                         </tr>
                     }
 
-                    @if (entradas.Any())
+                    @if (entradasAgrupadas.Any())
                     {
                         <tr class="secao-row">
                             <td colspan="6" class="bg-success-subtle text-success-emphasis"><i class="bi bi-patch-check-fill me-2"></i>Receitas e rendimentos</td>
                         </tr>
-                        @foreach (var item in entradas)
+                        int grupoEntradaIdx = 0;
+                        @foreach (var grupo in entradasAgrupadas)
                         {
-                            @await Html.PartialAsync("_LinhaLancamento", item)
+                            if (grupo.Count == 1)
+                            {
+                                @await Html.PartialAsync("_LinhaLancamento", grupo[0])
+                            }
+                            else
+                            {
+                                grupoEntradaIdx++;
+                                var primeiro = grupo[0];
+                                var ultimo = grupo[^1];
+                                decimal somaGrupo = grupo.Sum(x => x.Valor);
+                                string catGrupo = string.IsNullOrWhiteSpace(primeiro.Categoria) ? "Outros" : primeiro.Categoria;
+                                string pagGrupo = primeiro.Pagamento ?? string.Empty;
+                                string dataTexto = primeiro.Data.Date == ultimo.Data.Date
+                                    ? primeiro.Data.ToString("dd MMM")
+                                    : $"{primeiro.Data:dd}–{ultimo:dd MMM}";
+                                string iconeGrupo = catGrupo switch
+                                {
+                                    "Salário" => "bi-cash-stack",
+                                    "Investimento" => "bi-graph-up-arrow",
+                                    _ => "bi-tag"
+                                };
+                                string badgeGrupo = (catGrupo == "Salário" || catGrupo == "Investimento")
+                                    ? "bg-success-subtle text-success-emphasis"
+                                    : "bg-light text-secondary-emphasis";
+                                string iconePagGrupo = pagGrupo.Contains("Crédito") ? "bi-credit-card text-primary"
+                                    : pagGrupo.Contains("Débito") ? "bi-credit-card-2-front text-secondary"
+                                    : pagGrupo.Contains("Pix") ? "bi-qr-code text-info"
+                                    : "bi-wallet2 text-secondary";
+                                string buscaGrupo = $"{primeiro.Descricao} {catGrupo} {pagGrupo}".ToLowerInvariant();
+
+                                <tr class="lanc-row bg-success-subtle bg-opacity-50" data-busca="@buscaGrupo" style="cursor: pointer;" onclick="toggleGrupoEntrada(@grupoEntradaIdx, this)">
+                                    <td class="ps-3 text-nowrap text-success fw-bold">@dataTexto</td>
+                                    <td>
+                                        <div class="d-flex align-items-center gap-3">
+                                            <span class="lanc-icone"><i class="bi @iconeGrupo"></i></span>
+                                            <span class="fw-semibold text-success">@primeiro.Descricao</span>
+                                            <span class="badge rounded-pill text-bg-success bg-opacity-75">@(grupo.Count)x</span>
+                                        </div>
+                                    </td>
+                                    <td><span class="badge rounded-pill border fw-semibold @badgeGrupo" style="font-size: .68rem;">@catGrupo.ToUpper()</span></td>
+                                    <td>
+                                        <span class="pay-method border"><i class="bi @iconePagGrupo"></i>@(string.IsNullOrEmpty(pagGrupo) ? "—" : pagGrupo)</span>
+                                    </td>
+                                    <td class="text-end fw-bold text-success">+@somaGrupo.ToString("C2")</td>
+                                    <td class="text-center text-nowrap">
+                                        <button type="button" class="btn btn-sm btn-light border rounded-circle" title="Ver os @grupo.Count lançamentos">
+                                            <i class="bi bi-chevron-down text-success grupo-entrada-chevron-@grupoEntradaIdx"></i>
+                                        </button>
+                                    </td>
+                                </tr>
+                                @foreach (var item in grupo)
+                                {
+                                    <tr class="d-none grupo-entrada-item-@grupoEntradaIdx small">
+                                        <td class="ps-4 text-nowrap text-muted">@item.Data.ToString("dd MMM")</td>
+                                        <td class="ps-4 text-muted">
+                                            <i class="bi bi-arrow-return-right me-2 opacity-50"></i>@item.Descricao
+                                            @if (!string.IsNullOrEmpty(item.Nota))
+                                            {
+                                                <i class="bi bi-chat-left-text text-muted ms-1" title="@item.Nota"></i>
+                                            }
+                                        </td>
+                                        <td class="text-muted">@(string.IsNullOrWhiteSpace(item.Categoria) ? "Outros" : item.Categoria)</td>
+                                        <td class="text-muted">@(string.IsNullOrEmpty(item.Pagamento) ? "—" : item.Pagamento)</td>
+                                        <td class="text-end text-success">+@item.Valor.ToString("C2")</td>
+                                        <td class="text-center text-nowrap">
+                                            <button type="button" class="btn btn-sm btn-light border rounded-circle" data-bs-toggle="modal" data-bs-target="#editModal-@item.Id" title="Editar">
+                                                <i class="bi bi-pencil text-primary"></i>
+                                            </button>
+                                            <button type="button" class="btn btn-sm btn-light border rounded-circle" data-bs-toggle="modal" data-bs-target="#deleteModal-@item.Id" title="Excluir">
+                                                <i class="bi bi-trash text-danger"></i>
+                                            </button>
+                                        </td>
+                                    </tr>
+                                }
+                            }
                         }
                     }
 
@@ -422,6 +502,19 @@
         selectTipo.addEventListener('change', atualizar);
         atualizar();
     });
+
+    function toggleGrupoEntrada(idx) {
+        const linhas = document.querySelectorAll(`.grupo-entrada-item-${idx}`);
+        let abriu = false;
+        linhas.forEach(tr => {
+            abriu = !tr.classList.toggle('d-none');
+        });
+        const icone = document.querySelector(`.grupo-entrada-chevron-${idx}`);
+        if (icone) {
+            icone.classList.toggle('bi-chevron-down', !abriu);
+            icone.classList.toggle('bi-chevron-up', abriu);
+        }
+    }
 
     // Busca no extrato; esconde o subtotal da categoria quando nenhuma linha dela aparece
     function filtrarPorTexto() {
