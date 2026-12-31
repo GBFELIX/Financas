@@ -881,26 +881,50 @@ namespace Acoes_Fiis.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> BuscarTransacoesPluggy([FromBody] PluggyPreviaTransacoesRequestDto? request, CancellationToken ct)
         {
-            request ??= new PluggyPreviaTransacoesRequestDto();
-            request.Visao = NormalizarVisao(request.Visao);
+            try
+            {
+                request ??= new PluggyPreviaTransacoesRequestDto();
+                request.Visao = NormalizarVisao(request.Visao);
 
-            var previa = await _pluggyFinanceiro.GerarPreviaTransacoesAsync(request, ct);
-            return Json(previa);
+                var previa = await _pluggyFinanceiro.GerarPreviaTransacoesAsync(request, ct);
+                return Json(previa);
+            }
+            catch (Exception ex)
+            {
+                string detalhe = ex.InnerException?.Message ?? ex.Message;
+                return Json(new PluggyPreviaTransacoesResultadoDto
+                {
+                    Sucesso = false,
+                    Mensagem = $"Erro ao buscar transações: {detalhe}"
+                });
+            }
         }
 
         [HttpPost]
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> ImportarTransacoesPluggy([FromBody] PluggyImportarTransacoesRequestDto? request, CancellationToken ct)
         {
-            request ??= new PluggyImportarTransacoesRequestDto();
-            request.Visao = NormalizarVisao(request.Visao);
-
-            var resultado = await _pluggyFinanceiro.ImportarTransacoesAsync(request, ct);
-            if (resultado.Sucesso && (resultado.Importadas > 0 || resultado.Atualizadas > 0))
+            try
             {
-                TempData["Casa"] = resultado.Mensagem;
+                request ??= new PluggyImportarTransacoesRequestDto();
+                request.Visao = NormalizarVisao(request.Visao);
+
+                var resultado = await _pluggyFinanceiro.ImportarTransacoesAsync(request, ct);
+                if (resultado.Sucesso && (resultado.Importadas > 0 || resultado.Atualizadas > 0))
+                {
+                    TempData["Casa"] = resultado.Mensagem;
+                }
+                return Json(resultado);
             }
-            return Json(resultado);
+            catch (Exception ex)
+            {
+                string detalhe = ex.InnerException?.Message ?? ex.Message;
+                return Json(new PluggyImportarTransacoesResultadoDto
+                {
+                    Sucesso = false,
+                    Mensagem = $"Erro ao salvar no banco: {detalhe}"
+                });
+            }
         }
 
         [HttpPost]

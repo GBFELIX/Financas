@@ -46,12 +46,11 @@ namespace Acoes_Fiis.DAOs
             bool somenteLeitura = false,
             CancellationToken ct = default)
         {
-            var ids = pluggyIds
-                .Where(id => !string.IsNullOrWhiteSpace(id))
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .ToList();
+            var idSet = new HashSet<string>(
+                pluggyIds.Where(id => !string.IsNullOrWhiteSpace(id)).Select(id => id.Trim()),
+                StringComparer.OrdinalIgnoreCase);
 
-            if (ids.Count == 0)
+            if (idSet.Count == 0)
             {
                 return new Dictionary<string, Financeiro>(StringComparer.OrdinalIgnoreCase);
             }
@@ -60,12 +59,13 @@ namespace Acoes_Fiis.DAOs
                 ? _context.Financeiro.AsNoTracking()
                 : _context.Financeiro;
 
+            // Evita ids.Contains(...) que gera OPENJSON no EF Core 8 (incompatível com SQL Server compat < 130 em lotes grandes)
             var encontrados = await query
-                .Where(x => x.PluggyTransactionId != null && ids.Contains(x.PluggyTransactionId))
+                .Where(x => x.PluggyTransactionId != null)
                 .ToListAsync(ct);
 
             return encontrados
-                .Where(x => !string.IsNullOrWhiteSpace(x.PluggyTransactionId))
+                .Where(x => !string.IsNullOrWhiteSpace(x.PluggyTransactionId) && idSet.Contains(x.PluggyTransactionId!))
                 .GroupBy(x => x.PluggyTransactionId!, StringComparer.OrdinalIgnoreCase)
                 .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
         }

@@ -352,28 +352,47 @@
         const btn = document.getElementById('btnPluggyFinImportar');
         const txt = btn.innerHTML;
         btn.disabled = true;
-        btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Importando...';
+
+        const tamanhoLote = 200;
+        let totalImportadas = 0;
+        let totalAtualizadas = 0;
 
         try {
-            const resp = await fetch('/Financeiros/ImportarTransacoesPluggy', {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'RequestVerificationToken': pluggyFinToken()
-                },
-                body: JSON.stringify({ visao: visao, transacoesSelecionadas: selecionadas })
-            });
+            for (let i = 0; i < selecionadas.length; i += tamanhoLote) {
+                const lote = selecionadas.slice(i, i + tamanhoLote);
+                const ate = Math.min(i + lote.length, selecionadas.length);
+                btn.innerHTML = `<span class="spinner-border spinner-border-sm me-1"></span>Importando ${ate}/${selecionadas.length}...`;
 
-            const dados = await resp.json();
-            if (dados.sucesso) {
-                window.location.reload();
-            } else {
-                pluggyFinAlerta('danger', dados.mensagem || 'Não foi possível importar as transações.');
-                btn.disabled = false;
-                btn.innerHTML = txt;
+                const resp = await fetch('/Financeiros/ImportarTransacoesPluggy', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'RequestVerificationToken': pluggyFinToken()
+                    },
+                    body: JSON.stringify({ visao: visao, transacoesSelecionadas: lote })
+                });
+
+                const texto = await resp.text();
+                let dados = null;
+                try { dados = JSON.parse(texto); } catch { /* resposta não-JSON */ }
+
+                if (!resp.ok || !dados || !dados.sucesso) {
+                    const msg = (dados && dados.mensagem)
+                        ? dados.mensagem
+                        : `Erro HTTP ${resp.status} ao importar lote (${i + 1}-${ate}).`;
+                    pluggyFinAlerta('danger', msg);
+                    btn.disabled = false;
+                    btn.innerHTML = txt;
+                    return;
+                }
+
+                totalImportadas += dados.importadas || 0;
+                totalAtualizadas += dados.atualizadas || 0;
             }
+
+            window.location.reload();
         } catch (err) {
-            pluggyFinAlerta('danger', 'Erro ao importar transações.');
+            pluggyFinAlerta('danger', `Erro ao importar transações: ${err?.message || 'falha de comunicação'}`);
             btn.disabled = false;
             btn.innerHTML = txt;
         }

@@ -249,10 +249,13 @@ namespace Acoes_Fiis.Services
                 string tipo = item.Tipo == "Entrada" ? "Entrada" : "Despesa";
                 string descricao = LimparDescricao(item.Descricao);
                 string categoria = string.IsNullOrWhiteSpace(item.Categoria) ? "Outros" : item.Categoria.Trim();
+                if (categoria.Length > 100) categoria = categoria[..100].Trim();
                 string pagamento = string.IsNullOrWhiteSpace(item.Pagamento) ? "Débito" : item.Pagamento.Trim();
+                if (pagamento.Length > 50) pagamento = pagamento[..50].Trim();
                 decimal valor = Math.Round(Math.Abs(item.Valor), 2);
-                DateTime data = item.Data == default ? DateTime.Today : item.Data.Date;
+                DateTime data = item.Data == default || item.Data.Year < 1900 ? DateTime.Today : item.Data.Date;
                 string? pluggyId = string.IsNullOrWhiteSpace(item.PluggyId) ? null : item.PluggyId.Trim();
+                if (pluggyId != null && pluggyId.Length > 100) pluggyId = pluggyId[..100];
 
                 // 1. Se já existe pelo PluggyTransactionId, atualiza no banco caso valor/data/pagamento tenham mudado
                 if (pluggyId != null && existentesPorPluggyId.TryGetValue(pluggyId, out var existentePorId))
