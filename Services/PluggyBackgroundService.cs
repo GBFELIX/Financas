@@ -11,8 +11,9 @@ namespace Acoes_Fiis.Services
 {
     /// <summary>
     /// Rotina automática em segundo plano para o Meu Pluggy:
-    /// - Atualiza a carteira de investimentos automaticamente a cada 10 dias (configurável em pluggy.json).
-    /// - Lança automaticamente as compras confirmadas do cartão de crédito na aba de Financeiro a cada 24 horas.
+    /// - Atualiza a carteira de investimentos automaticamente a cada 1 dia (configurável em pluggy.json).
+    /// - Sincroniza despesas confirmadas (conta bancária + cartão de crédito) no Financeiro a cada 6 horas,
+    ///   inserindo novas e atualizando alteradas no banco a partir da data de início configurada (01/01/2027).
     /// </summary>
     public class PluggyBackgroundService : BackgroundService
     {
@@ -64,9 +65,9 @@ namespace Acoes_Fiis.Services
             if (!_config.TemCredenciais) return;
 
             bool sincronizarCarteira = _config.DeveSincronizarCarteiraAgora();
-            bool sincronizarCartao = _config.DeveSincronizarCartaoAgora();
+            bool sincronizarDespesas = _config.DeveSincronizarCartaoAgora();
 
-            if (!sincronizarCarteira && !sincronizarCartao) return;
+            if (!sincronizarCarteira && !sincronizarDespesas) return;
 
             using var scope = _scopeFactory.CreateScope();
 
@@ -86,26 +87,26 @@ namespace Acoes_Fiis.Services
                         IncluirRendaFixa = false
                     }, ct);
 
-                    _logger.LogInformation("[Meu Pluggy - Carteira 10d] {Mensagem}", res.Mensagem);
+                    _logger.LogInformation("[Meu Pluggy - Carteira] {Mensagem}", res.Mensagem);
                 }
                 catch (Exception ex)
                 {
-                    _logger.LogWarning(ex, "[Meu Pluggy - Carteira 10d] Erro na atualização automática da carteira.");
+                    _logger.LogWarning(ex, "[Meu Pluggy - Carteira] Erro na atualização automática da carteira.");
                 }
             }
 
-            if (sincronizarCartao)
+            if (sincronizarDespesas)
             {
                 try
                 {
                     var financeiroService = scope.ServiceProvider.GetRequiredService<PluggyFinanceiroService>();
-                    var res = await financeiroService.SincronizarCartaoAutomaticoAsync(ct);
+                    var res = await financeiroService.SincronizarDespesasAutomaticoAsync(ct: ct);
 
-                    _logger.LogInformation("[Meu Pluggy - Cartão Automático] {Mensagem}", res.Mensagem);
+                    _logger.LogInformation("[Meu Pluggy - Despesas Automáticas] {Mensagem}", res.Mensagem);
                 }
                 catch (Exception ex)
                 {
-                    _logger.LogWarning(ex, "[Meu Pluggy - Cartão Automático] Erro ao lançar compras do cartão automaticamente.");
+                    _logger.LogWarning(ex, "[Meu Pluggy - Despesas Automáticas] Erro ao sincronizar despesas automaticamente.");
                 }
             }
         }

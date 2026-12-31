@@ -149,6 +149,7 @@ namespace Acoes_Fiis.DTOs.Pluggy
         public bool Sucesso { get; set; }
         public string Mensagem { get; set; } = string.Empty;
         public int Importadas { get; set; }
+        public int Atualizadas { get; set; }
         public int IgnoradasDuplicadas { get; set; }
     }
 }

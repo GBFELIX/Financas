@@ -41,6 +41,35 @@ namespace Acoes_Fiis.DAOs
             return query.OrderByDescending(x => x.Data).ToListAsync(ct);
         }
 
+        public async Task<Dictionary<string, Financeiro>> ListarPorPluggyIdsAsync(
+            IEnumerable<string> pluggyIds,
+            bool somenteLeitura = false,
+            CancellationToken ct = default)
+        {
+            var ids = pluggyIds
+                .Where(id => !string.IsNullOrWhiteSpace(id))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            if (ids.Count == 0)
+            {
+                return new Dictionary<string, Financeiro>(StringComparer.OrdinalIgnoreCase);
+            }
+
+            IQueryable<Financeiro> query = somenteLeitura
+                ? _context.Financeiro.AsNoTracking()
+                : _context.Financeiro;
+
+            var encontrados = await query
+                .Where(x => x.PluggyTransactionId != null && ids.Contains(x.PluggyTransactionId))
+                .ToListAsync(ct);
+
+            return encontrados
+                .Where(x => !string.IsNullOrWhiteSpace(x.PluggyTransactionId))
+                .GroupBy(x => x.PluggyTransactionId!, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+        }
+
         public void AdicionarVarios(IEnumerable<Financeiro> lancamentos)
         {
             _context.Financeiro.AddRange(lancamentos);

@@ -22,8 +22,9 @@
       "Casal": []
     },
     "SincronizacaoAutomaticaCarteiraAtiva": true,
-    "IntervaloDiasCarteira": 10,
+    "IntervaloDiasCarteira": 1,
     "SincronizacaoAutomaticaCartaoAtiva": true,
-    "IntervaloHorasCartao": 24
+    "IntervaloHorasCartao": 6,
+    "DataInicioSincronizacaoFinanceiro": "2027-01-01"
   }
 }

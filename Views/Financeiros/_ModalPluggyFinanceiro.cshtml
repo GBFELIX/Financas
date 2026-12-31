@@ -7,8 +7,9 @@
     var fimMes = inicioMes.AddMonths(1).AddDays(-1);
     bool pluggyPronto = ViewBag.PluggyPronto == true;
     bool autoCartaoAtivo = ViewBag.PluggyAutoCartaoAtivo == true;
-    int intervaloHorasCartao = ViewBag.PluggyIntervaloHorasCartao is int h ? h : 24;
+    int intervaloHorasCartao = ViewBag.PluggyIntervaloHorasCartao is int h ? h : 6;
     DateTime? ultimaSincCartao = ViewBag.PluggyUltimaSincCartao as DateTime?;
+    DateTime dataInicioFin = ViewBag.PluggyDataInicioFinanceiro is DateTime d ? d : new DateTime(2027, 1, 1);
 }
 
 <div class="modal fade" id="modalPluggyFinanceiro" tabindex="-1" aria-hidden="true">
@@ -23,11 +24,11 @@
                             Visão: <strong class="text-white">@nomeVisao</strong>
                             @if (autoCartaoAtivo)
                             {
-                                <span class="badge text-bg-success ms-1">Cartão auto: a cada @(intervaloHorasCartao)h</span>
+                                <span class="badge text-bg-success ms-1">Despesas auto (conta + cartão): a cada @(intervaloHorasCartao)h · início @dataInicioFin.ToString("dd/MM/yyyy")</span>
                             }
                             @if (ultimaSincCartao.HasValue)
                             {
-                                <span> · Último cartão: @ultimaSincCartao.Value.ToString("dd/MM/yyyy HH:mm")</span>
+                                <span> · Última sinc.: @ultimaSincCartao.Value.ToString("dd/MM/yyyy HH:mm")</span>
                             }
                         </small>
                     </div>

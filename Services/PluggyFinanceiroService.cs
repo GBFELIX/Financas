@@ -36,6 +36,7 @@ namespace Acoes_Fiis.Services
         public bool EstaProntoParaVisao(string visao) => _config.EstaProntoParaVisao(visao);
         public bool AutoCartaoAtivo => _config.SincronizacaoAutomaticaCartaoAtiva;
         public int IntervaloHorasCartao => _config.IntervaloHorasCartao;
+        public DateTime DataInicioSincronizacaoFinanceiro => _config.DataInicioSincronizacaoFinanceiro;
         public DateTime? UltimaSincronizacaoCartao => _config.UltimaSincronizacaoCartao;
         public string? UltimoResumoCartao => _config.UltimoResumoCartao;
 
@@ -73,6 +74,11 @@ namespace Acoes_Fiis.Services
                 dataFim.AddDays(2),
                 somenteLeitura: true,
                 ct);
+
+            var idsExistentes = existentes
+                .Where(e => !string.IsNullOrWhiteSpace(e.PluggyTransactionId))
+                .Select(e => e.PluggyTransactionId!)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
             var assinaturasExistentes = existentes
                 .Select(e => GerarAssinatura(e.Data, e.Valor, e.Descricao, e.Tipo, e.Dono))
@@ -135,13 +141,14 @@ namespace Acoes_Fiis.Services
                             if (tipoFinanceiro == "Despesa" && !request.IncluirDespesas) continue;
 
                             string descricao = LimparDescricao(tx.Description ?? tx.DescriptionRaw);
-                            if (ehCartao && EhPagamentoFatura(descricao)) continue;
+                            if (EhPagamentoFatura(descricao)) continue;
                             string pagamento = DeterminarPagamento(tx, ehCartao, descricao);
                             string categoria = ClassificarCategoria(tx.Category, descricao, tipoFinanceiro);
                             DateTime dataLocal = tx.Date.Kind == DateTimeKind.Utc ? tx.Date.ToLocalTime().Date : tx.Date.Date;
 
                             string assinatura = GerarAssinatura(dataLocal, valorAbs, descricao, tipoFinanceiro, conexao.Dono);
-                            bool jaExiste = assinaturasExistentes.Contains(assinatura);
+                            bool jaExiste = (!string.IsNullOrWhiteSpace(tx.Id) && idsExistentes.Contains(tx.Id))
+                                || assinaturasExistentes.Contains(assinatura);
 
                             resultado.Transacoes.Add(new PluggyTransacaoPreviaDto
                             {
@@ -215,12 +222,25 @@ namespace Acoes_Fiis.Services
             DateTime minData = selecionadas.Min(t => t.Data).Date.AddDays(-2);
             DateTime maxData = selecionadas.Max(t => t.Data).Date.AddDays(2);
 
-            var existentes = await _financeiroDao.ListarPorPeriodoEVisaoAsync(visao, minData, maxData, somenteLeitura: true, ct);
-            var assinaturasExistentes = existentes
-                .Select(e => GerarAssinatura(e.Data, e.Valor, e.Descricao, e.Tipo, e.Dono))
-                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            // Busca registros já vinculados pelo PluggyTransactionId (com tracking para atualizar divergências)
+            var existentesPorPluggyId = await _financeiroDao.ListarPorPluggyIdsAsync(
+                selecionadas.Select(t => t.PluggyId),
+                somenteLeitura: false,
+                ct);
+
+            var existentesPeriodo = await _financeiroDao.ListarPorPeriodoEVisaoAsync(
+                visao,
+                minData,
+                maxData,
+                somenteLeitura: false,
+                ct);
+
+            var existentesPorAssinatura = existentesPeriodo
+                .GroupBy(e => GerarAssinatura(e.Data, e.Valor, e.Descricao, e.Tipo, e.Dono), StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
 
             var novosLancamentos = new List<Financeiro>();
+            int atualizadas = 0;
             int ignoradas = 0;
 
             foreach (var item in selecionadas)
@@ -232,15 +252,43 @@ namespace Acoes_Fiis.Services
                 string pagamento = string.IsNullOrWhiteSpace(item.Pagamento) ? "Débito" : item.Pagamento.Trim();
                 decimal valor = Math.Round(Math.Abs(item.Valor), 2);
                 DateTime data = item.Data == default ? DateTime.Today : item.Data.Date;
+                string? pluggyId = string.IsNullOrWhiteSpace(item.PluggyId) ? null : item.PluggyId.Trim();
 
-                string assinatura = GerarAssinatura(data, valor, descricao, tipo, dono);
-                if (!assinaturasExistentes.Add(assinatura))
+                // 1. Se já existe pelo PluggyTransactionId, atualiza no banco caso valor/data/pagamento tenham mudado
+                if (pluggyId != null && existentesPorPluggyId.TryGetValue(pluggyId, out var existentePorId))
                 {
-                    ignoradas++;
+                    bool mudou = false;
+                    if (existentePorId.Valor != valor) { existentePorId.Valor = valor; mudou = true; }
+                    if (existentePorId.Data.Date != data) { existentePorId.Data = data; mudou = true; }
+                    if (!string.Equals(existentePorId.Pagamento, pagamento, StringComparison.OrdinalIgnoreCase))
+                    {
+                        existentePorId.Pagamento = pagamento;
+                        mudou = true;
+                    }
+
+                    if (mudou) atualizadas++;
+                    else ignoradas++;
                     continue;
                 }
 
-                novosLancamentos.Add(new Financeiro
+                // 2. Se já existia lançado manualmente com mesma assinatura, apenas vincula o PluggyTransactionId
+                string assinatura = GerarAssinatura(data, valor, descricao, tipo, dono);
+                if (existentesPorAssinatura.TryGetValue(assinatura, out var existenteManual))
+                {
+                    if (pluggyId != null && string.IsNullOrWhiteSpace(existenteManual.PluggyTransactionId))
+                    {
+                        existenteManual.PluggyTransactionId = pluggyId;
+                        existentesPorPluggyId[pluggyId] = existenteManual;
+                        atualizadas++;
+                    }
+                    else
+                    {
+                        ignoradas++;
+                    }
+                    continue;
+                }
+
+                var novo = new Financeiro
                 {
                     Descricao = descricao,
                     Valor = valor,
@@ -248,54 +296,103 @@ namespace Acoes_Fiis.Services
                     Tipo = tipo,
                     Categoria = categoria,
                     Pagamento = pagamento,
-                    Dono = dono
-                });
+                    Dono = dono,
+                    PluggyTransactionId = pluggyId
+                };
+
+                novosLancamentos.Add(novo);
+                existentesPorAssinatura[assinatura] = novo;
+                if (pluggyId != null) existentesPorPluggyId[pluggyId] = novo;
             }
 
             if (novosLancamentos.Count > 0)
             {
                 _financeiroDao.AdicionarVarios(novosLancamentos);
+            }
+
+            if (novosLancamentos.Count > 0 || atualizadas > 0)
+            {
                 await _financeiroDao.SalvarAlteracoesAsync(ct);
             }
 
-            string msg = novosLancamentos.Count > 0
-                ? $"{novosLancamentos.Count} {(novosLancamentos.Count == 1 ? "transação importada" : "transações importadas")} do Meu Pluggy" +
-                  (ignoradas > 0 ? $" ({ignoradas} duplicadas ignoradas)." : ".")
-                : "Todas as transações selecionadas já estavam lançadas no Controle de Gastos.";
+            var partes = new List<string>();
+            if (novosLancamentos.Count > 0)
+                partes.Add($"{novosLancamentos.Count} {(novosLancamentos.Count == 1 ? "nova" : "novas")}");
+            if (atualizadas > 0)
+                partes.Add($"{atualizadas} {(atualizadas == 1 ? "atualizada" : "atualizadas")}");
+            if (ignoradas > 0)
+                partes.Add($"{ignoradas} sem alteração");
+
+            string msg = partes.Count > 0
+                ? $"Despesas sincronizadas com o Meu Pluggy: {string.Join(", ", partes)}."
+                : "Todas as transações já estavam sincronizadas.";
 
             return new PluggyImportarTransacoesResultadoDto
             {
                 Sucesso = true,
                 Mensagem = msg,
                 Importadas = novosLancamentos.Count,
+                Atualizadas = atualizadas,
                 IgnoradasDuplicadas = ignoradas
             };
         }
 
         /// <summary>
-        /// Rotina automática chamada pelo PluggyBackgroundService: busca compras confirmadas (POSTED)
-        /// dos cartões de crédito de todas as conexões configuradas e lança no Financeiro sem duplicar.
+        /// Rotina automática de despesas (conta corrente/Pix + cartão de crédito):
+        /// começa a partir de DataInicioSincronizacaoFinanceiro (padrão 01/01/2027),
+        /// insere despesas novas e atualiza no banco qualquer lançamento divergente.
         /// </summary>
-        public async Task<PluggyImportarTransacoesResultadoDto> SincronizarCartaoAutomaticoAsync(CancellationToken ct = default)
+        public async Task<PluggyImportarTransacoesResultadoDto> SincronizarDespesasAutomaticoAsync(
+            DateTime? dataInicioOpcional = null,
+            DateTime? dataFimOpcional = null,
+            CancellationToken ct = default)
         {
             DateTime hoje = DateTime.Today;
-            DateTime inicioJanela = _config.UltimaSincronizacaoCartao.HasValue
-                ? _config.UltimaSincronizacaoCartao.Value.Date.AddDays(-5)
-                : hoje.AddDays(-35);
+            DateTime dataCorte = _config.DataInicioSincronizacaoFinanceiro;
 
-            // Garante sempre pelo menos 15 dias de retrospectiva (compras que demoraram a confirmar)
-            if ((hoje - inicioJanela).TotalDays < 15)
+            if (!dataInicioOpcional.HasValue && hoje < dataCorte)
             {
-                inicioJanela = hoje.AddDays(-15);
+                return new PluggyImportarTransacoesResultadoDto
+                {
+                    Sucesso = true,
+                    Mensagem = $"Sincronização automática de despesas programada para iniciar em {dataCorte:dd/MM/yyyy}."
+                };
+            }
+
+            DateTime inicioJanela;
+            if (dataInicioOpcional.HasValue)
+            {
+                inicioJanela = dataInicioOpcional.Value.Date;
+            }
+            else if (_config.UltimaSincronizacaoCartao.HasValue)
+            {
+                inicioJanela = _config.UltimaSincronizacaoCartao.Value.Date.AddDays(-7);
+            }
+            else
+            {
+                inicioJanela = dataCorte;
+            }
+
+            // Nunca puxa despesas anteriores à data de início configurada (ex.: 01/01/2027)
+            if (inicioJanela < dataCorte) inicioJanela = dataCorte;
+
+            DateTime fimJanela = (dataFimOpcional ?? hoje).Date;
+            if (fimJanela < inicioJanela)
+            {
+                return new PluggyImportarTransacoesResultadoDto
+                {
+                    Sucesso = true,
+                    Mensagem = $"Aguardando início do período em {dataCorte:dd/MM/yyyy}."
+                };
             }
 
             var previa = await GerarPreviaTransacoesAsync(new PluggyPreviaTransacoesRequestDto
             {
                 Visao = "Casal",
                 DataInicio = inicioJanela,
-                DataFim = hoje,
+                DataFim = fimJanela,
                 IncluirCartao = true,
-                IncluirContaBancaria = false,
+                IncluirContaBancaria = true,
                 IncluirDespesas = true,
                 IncluirEntradas = false,
                 IgnorarPendentes = true
@@ -306,19 +403,18 @@ namespace Acoes_Fiis.Services
                 return new PluggyImportarTransacoesResultadoDto
                 {
                     Sucesso = false,
-                    Mensagem = previa.Mensagem ?? "Falha ao consultar cartões no Meu Pluggy."
+                    Mensagem = previa.Mensagem ?? "Falha ao consultar despesas no Meu Pluggy."
                 };
             }
 
-            var novas = previa.Transacoes.Where(t => !t.JaExiste).ToList();
             PluggyImportarTransacoesResultadoDto resultado;
-
-            if (novas.Count > 0)
+            if (previa.Transacoes.Count > 0)
             {
+                // Envia todas as despesas do período para o upsert: insere novas e atualiza divergentes pelo PluggyTransactionId
                 resultado = await ImportarTransacoesAsync(new PluggyImportarTransacoesRequestDto
                 {
                     Visao = "Casal",
-                    TransacoesSelecionadas = novas
+                    TransacoesSelecionadas = previa.Transacoes
                 }, ct);
             }
             else
@@ -326,9 +422,7 @@ namespace Acoes_Fiis.Services
                 resultado = new PluggyImportarTransacoesResultadoDto
                 {
                     Sucesso = true,
-                    Mensagem = "Nenhuma nova compra no cartão de crédito.",
-                    Importadas = 0,
-                    IgnoradasDuplicadas = previa.Duplicadas
+                    Mensagem = "Nenhuma despesa nova encontrada no Meu Pluggy."
                 };
             }
 

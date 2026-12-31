@@ -196,6 +196,8 @@ namespace Acoes_Fiis.Controllers
             ViewBag.PluggyIntervaloHorasCartao = _pluggyFinanceiro.IntervaloHorasCartao;
             ViewBag.PluggyUltimaSincCartao = _pluggyFinanceiro.UltimaSincronizacaoCartao;
             ViewBag.PluggyUltimoResumoCartao = _pluggyFinanceiro.UltimoResumoCartao;
+            ViewBag.PluggyDataInicioFinanceiro = _pluggyFinanceiro.DataInicioSincronizacaoFinanceiro;
+            ViewBag.PluggyMesAtivo = new DateTime(filtroAno, filtroMes, 1) >= _pluggyFinanceiro.DataInicioSincronizacaoFinanceiro;
             return View(viewModel);
         }
 
@@ -894,11 +896,30 @@ namespace Acoes_Fiis.Controllers
             request.Visao = NormalizarVisao(request.Visao);
 
             var resultado = await _pluggyFinanceiro.ImportarTransacoesAsync(request, ct);
-            if (resultado.Sucesso && resultado.Importadas > 0)
+            if (resultado.Sucesso && (resultado.Importadas > 0 || resultado.Atualizadas > 0))
             {
-                TempData["Success"] = resultado.Mensagem;
+                TempData["Casa"] = resultado.Mensagem;
             }
             return Json(resultado);
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> SincronizarDespesasPluggyAgora(int mes, int ano, string visao, CancellationToken ct)
+        {
+            visao = NormalizarVisao(visao);
+            int m = mes is >= 1 and <= 12 ? mes : DateTime.Today.Month;
+            int a = ano is >= 2000 and <= 2100 ? ano : DateTime.Today.Year;
+            var inicioMes = new DateTime(a, m, 1);
+            var fimMes = inicioMes.AddMonths(1).AddDays(-1);
+
+            var resultado = await _pluggyFinanceiro.SincronizarDespesasAutomaticoAsync(inicioMes, fimMes, ct);
+            if (resultado.Sucesso)
+                TempData["Casa"] = resultado.Mensagem;
+            else
+                TempData["Erro"] = resultado.Mensagem;
+
+            return RedirectToAction(nameof(Index), new { mes = m, ano = a, visao });
         }
 
         private bool FinanceiroExists(int id)

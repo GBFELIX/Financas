@@ -241,6 +241,50 @@
             </div>
         </div>
 
+        @{
+            bool pluggyAutoAtivo = ViewBag.PluggyAutoCartaoAtivo == true;
+            bool pluggyMesAtivo = ViewBag.PluggyMesAtivo == true;
+            int pluggyHoras = ViewBag.PluggyIntervaloHorasCartao is int ph ? ph : 6;
+            DateTime pluggyInicio = ViewBag.PluggyDataInicioFinanceiro is DateTime pd ? pd : new DateTime(2027, 1, 1);
+            DateTime? pluggyUltima = ViewBag.PluggyUltimaSincCartao as DateTime?;
+        }
+        @if (pluggyAutoAtivo)
+        {
+            <div class="px-3 py-2 border-bottom bg-body-tertiary d-flex flex-wrap justify-content-between align-items-center gap-2 small">
+                <div class="text-muted d-flex flex-wrap align-items-center gap-2">
+                    <i class="bi bi-plug-fill text-info"></i>
+                    @if (pluggyMesAtivo)
+                    {
+                        <span>
+                            <strong>Despesas via Meu Pluggy</strong> (conta + cartão) · atualização automática a cada <strong>@(pluggyHoras)h</strong>
+                            @if (pluggyUltima.HasValue)
+                            {
+                                <span> · Última: @pluggyUltima.Value.ToString("dd/MM/yyyy HH:mm")</span>
+                            }
+                        </span>
+                    }
+                    else
+                    {
+                        <span>
+                            Sincronização automática de despesas via <strong>Meu Pluggy</strong> inicia em <strong>@pluggyInicio.ToString("dd/MM/yyyy")</strong> (mês atual mantido manual).
+                        </span>
+                    }
+                </div>
+                @if (pluggyMesAtivo)
+                {
+                    <form asp-action="SincronizarDespesasPluggyAgora" method="post" class="d-inline">
+                        @Html.AntiForgeryToken()
+                        <input type="hidden" name="mes" value="@Model.MesAtual" />
+                        <input type="hidden" name="ano" value="@Model.AnoAtual" />
+                        <input type="hidden" name="visao" value="@visaoAtual" />
+                        <button type="submit" class="btn btn-sm btn-outline-info rounded-pill px-3 py-0 fw-semibold">
+                            <i class="bi bi-arrow-repeat me-1"></i>Sincronizar mês agora
+                        </button>
+                    </form>
+                }
+            </div>
+        }
+
         <div class="table-responsive">
             <table class="table tbl table-hover align-middle mb-0" id="tabelaExtrato">
                 <thead>

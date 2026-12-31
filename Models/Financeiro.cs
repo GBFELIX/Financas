@@ -38,6 +38,10 @@ namespace Acoes_Fiis.Models
         /// <summary>Nome do arquivo do comprovante dentro de App_Data/anexos.</summary>
         [System.ComponentModel.DataAnnotations.StringLength(200)]
         public string? Anexo { get; set; }
+
+        /// <summary>Identificador único da transação no Meu Pluggy (evita duplicatas e permite atualizar divergências).</summary>
+        [System.ComponentModel.DataAnnotations.StringLength(100)]
+        public string? PluggyTransactionId { get; set; }
     }
 
     public class FluxoCaixaViewModel

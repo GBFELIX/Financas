@@ -23,7 +23,7 @@
                             }
                             @if (pluggy.AutoCarteiraAtiva)
                             {
-                                <span class="badge text-bg-success ms-1">Auto: a cada @pluggy.IntervaloDiasCarteira dias</span>
+                                <span class="badge text-bg-success ms-1">Auto: @(pluggy.IntervaloDiasCarteira == 1 ? "diário" : $"a cada {pluggy.IntervaloDiasCarteira} dias")</span>
                             }
                         </small>
                     </div>

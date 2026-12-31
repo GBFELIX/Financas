@@ -43,8 +43,9 @@ namespace Acoes_Fiis.Data
     public class ConfiguracaoPluggy
     {
         public const string UrlPadrao = "https://api.pluggy.ai";
-        public const int IntervaloDiasCarteiraPadrao = 10;
-        public const int IntervaloHorasCartaoPadrao = 24;
+        public const int IntervaloDiasCarteiraPadrao = 1;
+        public const int IntervaloHorasCartaoPadrao = 6;
+        public static readonly DateTime DataInicioFinanceiroPadrao = new(2027, 1, 1);
 
         private readonly IConfiguration _configuration;
         private readonly string _caminhoArquivoLocal;
@@ -82,6 +83,15 @@ namespace Acoes_Fiis.Data
 
         public int IntervaloHorasCartao =>
             int.TryParse(_configuration["Pluggy:IntervaloHorasCartao"], out var h) && h >= 1 ? h : IntervaloHorasCartaoPadrao;
+
+        public DateTime DataInicioSincronizacaoFinanceiro
+        {
+            get
+            {
+                var raw = _configuration["Pluggy:DataInicioSincronizacaoFinanceiro"];
+                return DateTime.TryParse(raw, out var dt) ? dt.Date : DataInicioFinanceiroPadrao;
+            }
+        }
 
         public DateTime? UltimaSincronizacao
         {
@@ -123,6 +133,7 @@ namespace Acoes_Fiis.Data
         {
             if (!TemCredenciais || !SincronizacaoAutomaticaCartaoAtiva) return false;
             if (ObterConexoesParaVisao("Casal").Count == 0) return false;
+            if (DateTime.Today < DataInicioSincronizacaoFinanceiro) return false;
 
             var ultima = UltimaSincronizacaoCartao;
             return !ultima.HasValue || (DateTime.Now - ultima.Value) >= TimeSpan.FromHours(IntervaloHorasCartao);
