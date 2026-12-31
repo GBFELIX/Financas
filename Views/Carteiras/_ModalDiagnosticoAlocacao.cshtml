@@ -1,4 +1,205 @@
-﻿@model CarteiraTotalViewModel
+@model CarteiraTotalViewModel
+
+@{
+    var ptBr = System.Globalization.CultureInfo.GetCultureInfo("pt-BR");
+
+    var mapaAcoesBanco = (Model.ListaTickersAcoes ?? new List<Recomendacao>())
+        .DistinctBy(x => x.Ticker.ToUpper())
+        .ToDictionary(x => x.Ticker.ToUpper(), x => new
+        {
+            TipoAcao = string.IsNullOrEmpty(x.TipoAcao) ? "Outros" : x.TipoAcao,
+            TipoAtivo = string.IsNullOrEmpty(x.TipoAtivo) ? "Outros" : x.TipoAtivo
+        });
+
+    var mapaFiisBanco = (Model.ListaTickersFiis ?? new List<RecomendacaoFii>())
+        .DistinctBy(x => x.Ticker.ToUpper())
+        .ToDictionary(x => x.Ticker.ToUpper(), x => new
+        {
+            Segmento = string.IsNullOrEmpty(x.Segmento) ? "Outros" : x.Segmento,
+            TipoFii = string.IsNullOrEmpty(x.TipoFii) ? "Outros" : x.TipoFii
+        });
+
+    var mapaGeraisBanco = (Model.ListaTickersGerais ?? new List<AtivoGeral>())
+        .DistinctBy(x => x.Ticker.ToUpper())
+        .ToDictionary(x => x.Ticker.ToUpper(), x => new
+        {
+            Classe = string.IsNullOrEmpty(x.ClasseAtivo) ? "Outros" : x.ClasseAtivo,
+            Nome = x.Nome
+        });
+
+    var itensCarteiraConsolidados = Model.Itens
+        .Where(x => !string.IsNullOrEmpty(x.Ticker))
+        .GroupBy(x => x.Ticker.ToUpper())
+        .Select(g => new
+        {
+            Ticker = g.Key,
+            TickerExibicao = g.Key.Replace(".SA", "").Replace("-USD", "").Replace("=X", ""),
+            ValorTotal = g.Sum(x => (decimal)x.Quantidade * (x.PrecoAtual > 0 ? x.PrecoAtual : x.PrecoMedio))
+        })
+        .Where(x => x.ValorTotal > 0)
+        .ToList();
+
+    var acoesGrafico = itensCarteiraConsolidados
+        .Where(x => mapaAcoesBanco.ContainsKey(x.Ticker))
+        .Select(x => new
+        {
+            x.TickerExibicao,
+            x.ValorTotal,
+            TipoAcao = mapaAcoesBanco[x.Ticker].TipoAcao,
+            TipoAtivo = mapaAcoesBanco[x.Ticker].TipoAtivo
+        }).ToList();
+
+    var fiisGrafico = itensCarteiraConsolidados
+        .Where(x => mapaFiisBanco.ContainsKey(x.Ticker))
+        .Select(x => new
+        {
+            x.TickerExibicao,
+            x.ValorTotal,
+            Segmento = mapaFiisBanco[x.Ticker].Segmento,
+            TipoFii = mapaFiisBanco[x.Ticker].TipoFii
+        }).ToList();
+
+    var geraisGrafico = itensCarteiraConsolidados
+        .Where(x => mapaGeraisBanco.ContainsKey(x.Ticker))
+        .Select(x => new
+        {
+            x.TickerExibicao,
+            x.ValorTotal,
+            Classe = mapaGeraisBanco[x.Ticker].Classe,
+            Nome = mapaGeraisBanco[x.Ticker].Nome
+        }).ToList();
+
+    decimal totalFinanceiroAcoes = acoesGrafico.Sum(x => x.ValorTotal);
+    decimal totalFinanceiroFiis = fiisGrafico.Sum(x => x.ValorTotal);
+    decimal totalFinanceiroGerais = geraisGrafico.Sum(x => x.ValorTotal);
+    decimal totalFinanceiroRF = Model.Itens
+        .Where(x => x.TipoAtivo == "RendaFixa")
+        .Sum(x => (decimal)x.Quantidade * (x.PrecoAtual > 0 ? x.PrecoAtual : x.PrecoMedio));
+
+    // ===== Cálculos de Rebalanceamento (sem precisar vender ativos) =====
+    var painelRebal = ViewBag.PainelRebalanceamento as List<ItemRebalanceamentoViewModel> ?? new List<ItemRebalanceamentoViewModel>();
+    decimal totalCarteiraRebal = painelRebal.Sum(x => x.ValorAtual);
+    decimal patrimonioEquilibrio = totalCarteiraRebal;
+    foreach (var item in painelRebal.Where(x => x.PercentualAlvo > 0 && x.ValorAtual > 0))
+    {
+        decimal necessario = item.ValorAtual / (item.PercentualAlvo / 100m);
+        if (necessario > patrimonioEquilibrio) patrimonioEquilibrio = necessario;
+    }
+
+    var itensRebalCalculados = painelRebal.Select(item =>
+    {
+        decimal valorAlvoAtual = totalCarteiraRebal * (item.PercentualAlvo / 100m);
+        decimal diferencaDireta = valorAlvoAtual - item.ValorAtual; // > 0 falta, < 0 excesso
+        decimal faltaSemVender = item.PercentualAlvo > 0
+            ? Math.Max(0m, (patrimonioEquilibrio * (item.PercentualAlvo / 100m)) - item.ValorAtual)
+            : 0m;
+        return new
+        {
+            Item = item,
+            ValorAlvoAtual = valorAlvoAtual,
+            DiferencaDireta = diferencaDireta,
+            FaltaSemVender = Math.Round(faltaSemVender, 2)
+        };
+    }).ToList();
+
+    decimal totalParaEquilibrar = itensRebalCalculados.Sum(x => x.FaltaSemVender);
+    var classeMaisAtrasada = itensRebalCalculados
+        .Where(x => x.Item.PercentualAlvo > 0)
+        .OrderBy(x => x.Item.Desvio)
+        .FirstOrDefault();
+    var classesAcimaMeta = itensRebalCalculados
+        .Where(x => x.Item.Desvio > 2m)
+        .OrderByDescending(x => x.Item.Desvio)
+        .ToList();
+
+    // ===== Diagnóstico de Setores (Ações) e Segmentos (FIIs) =====
+    var setoresAcoes = acoesGrafico
+        .GroupBy(x => x.TipoAcao)
+        .Select(g => new
+        {
+            Nome = g.Key,
+            Valor = g.Sum(x => x.ValorTotal),
+            Percentual = totalFinanceiroAcoes > 0 ? (g.Sum(x => x.ValorTotal) / totalFinanceiroAcoes) * 100m : 0m,
+            Tickers = g.OrderBy(x => x.ValorTotal).Select(x => x.TickerExibicao).Take(4).ToList()
+        })
+        .OrderBy(x => x.Percentual)
+        .ToList();
+
+    var segmentosFiis = fiisGrafico
+        .GroupBy(x => x.Segmento)
+        .Select(g => new
+        {
+            Nome = g.Key,
+            Valor = g.Sum(x => x.ValorTotal),
+            Percentual = totalFinanceiroFiis > 0 ? (g.Sum(x => x.ValorTotal) / totalFinanceiroFiis) * 100m : 0m,
+            Tickers = g.OrderBy(x => x.ValorTotal).Select(x => x.TickerExibicao).Take(4).ToList()
+        })
+        .OrderBy(x => x.Percentual)
+        .ToList();
+
+    decimal totalRV = totalFinanceiroAcoes + totalFinanceiroFiis + totalFinanceiroGerais;
+    var ativosConcentrados = itensCarteiraConsolidados
+        .Select(x => new { x.TickerExibicao, x.ValorTotal, Pct = totalRV > 0 ? (x.ValorTotal / totalRV) * 100m : 0m })
+        .Where(x => x.Pct > 20m && itensCarteiraConsolidados.Count >= 4)
+        .OrderByDescending(x => x.Pct)
+        .Take(3)
+        .ToList();
+
+    // ===== Projeção de Futuro & Cobertura dos Gastos =====
+    decimal gastoMensalBase = Model.CustoMensalMedio > 0 ? Model.CustoMensalMedio : Model.SaidasMesCorrente;
+    decimal rendaPassivaAtual = Model.RendaMensalTotalConsolidada > 0 ? Model.RendaMensalTotalConsolidada : Model.TotalRendaMensalEstimada;
+    decimal aporteMensalSugerido = Model.SobraMediaMensal > 0
+        ? Math.Round(Model.SobraMediaMensal, 2)
+        : (Model.SobraDisponivelParaAmortizar > 0 ? Math.Round(Model.SobraDisponivelParaAmortizar, 2) : 1000m);
+
+    decimal coberturaAtualPct = gastoMensalBase > 0 ? (rendaPassivaAtual / gastoMensalBase) * 100m : 0m;
+    decimal yieldMensalEstimado = (totalCarteiraRebal > 0 && rendaPassivaAtual > 0)
+        ? Math.Clamp(rendaPassivaAtual / totalCarteiraRebal, 0.004m, 0.015m)
+        : 0.0075m; // ~0,75% a.m. padrão conservador
+
+    decimal patrimonioPara50Pct = gastoMensalBase > 0 ? (gastoMensalBase * 0.5m) / yieldMensalEstimado : 0m;
+    decimal patrimonioPara100Pct = gastoMensalBase > 0 ? gastoMensalBase / yieldMensalEstimado : 0m;
+
+    int CalcularMesesAteMeta(decimal atual, decimal alvo, decimal aporteMensal, decimal taxaMensal)
+    {
+        if (alvo <= 0 || atual >= alvo) return 0;
+        if (aporteMensal <= 0 && taxaMensal <= 0) return -1;
+        decimal saldo = atual;
+        for (int m = 1; m <= 600; m++)
+        {
+            saldo = saldo * (1m + taxaMensal) + aporteMensal;
+            if (saldo >= alvo) return m;
+        }
+        return -1;
+    }
+
+    string FormatarPrazo(int meses)
+    {
+        if (meses == 0) return "Meta já atingida!";
+        if (meses < 0) return "Aumente o aporte mensal";
+        int anos = meses / 12;
+        int resto = meses % 12;
+        if (anos == 0) return $"{resto} {(resto == 1 ? "mês" : "meses")}";
+        if (resto == 0) return $"{anos} {(anos == 1 ? "ano" : "anos")}";
+        return $"{anos}a {resto}m";
+    }
+
+    int mesesEquilibrio = (aporteMensalSugerido > 0 && totalParaEquilibrar > 0)
+        ? (int)Math.Ceiling(totalParaEquilibrar / aporteMensalSugerido)
+        : 0;
+    int mesesAte50 = CalcularMesesAteMeta(totalCarteiraRebal, patrimonioPara50Pct, aporteMensalSugerido, yieldMensalEstimado);
+    int mesesAte100 = CalcularMesesAteMeta(totalCarteiraRebal, patrimonioPara100Pct, aporteMensalSugerido, yieldMensalEstimado);
+
+    var dadosSimuladorJs = itensRebalCalculados.Select(x => new
+    {
+        categoria = x.Item.Categoria,
+        valorAtual = x.Item.ValorAtual,
+        alvo = x.Item.PercentualAlvo,
+        atual = x.Item.PercentualAtual,
+        desvio = x.Item.Desvio,
+        faltaSemVender = x.FaltaSemVender
+    }).ToList();
+}
 
 <div class="modal fade" id="modalDiagnosticoAlocacao" tabindex="-1" aria-labelledby="modalDiagnosticoAlocacaoLabel" aria-hidden="true">
     <div class="modal-dialog modal-xl modal-dialog-scrollable">
@@ -59,35 +260,37 @@
                     </div>
 
                     <div class="tab-pane fade" id="pills-nivelamento" role="tabpanel">
-                        <div class="row g-3">
-                            <div class="col-md-7">
+                        @* ===== LINHA 1: TABELA DE METAS + SIMULADOR DE REBALANCEAMENTO ===== *@
+                        <div class="row g-3 mb-3">
+                            <div class="col-lg-7">
                                 <div class="bg-white p-3 rounded-4 shadow-sm h-100">
-                                    <h6 class="fw-bold text-dark mb-3">
-                                        <i class="bi bi-arrow-left-right me-2 text-primary"></i>Nivelamento de Metas
-                                    </h6>
-                                    <button type="button" class="btn btn-sm btn-outline-primary rounded-pill px-3"
-                                            onclick="abrirConfiguracaoMetasRapido()">
-                                        <i class="bi bi-sliders"></i> Alterar Modo
-                                    </button>
+                                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                                        <h6 class="fw-bold text-dark mb-0">
+                                            <i class="bi bi-arrow-left-right me-2 text-primary"></i>Nivelamento de Metas
+                                        </h6>
+                                        <button type="button" class="btn btn-sm btn-outline-primary rounded-pill px-3"
+                                                onclick="abrirConfiguracaoMetasRapido()">
+                                            <i class="bi bi-sliders me-1"></i>Alterar Metas
+                                        </button>
+                                    </div>
                                     <div class="table-responsive">
-                                        <table class="table table-hover align-middle mb-0">
+                                        <table class="table table-hover align-middle mb-0 small">
                                             <thead class="table-light">
                                                 <tr>
-                                                    <th>Macro Categoria</th>
-                                                    <th>Valor total</th>
-                                                    <th class="text-center" style="width: 130px;">Alvo</th>
-                                                    
-                                                    <th class="text-center">Atual</th>
+                                                    <th>Classe</th>
+                                                    <th class="text-end">Valor Atual</th>
+                                                    <th class="text-center">Alvo / Atual</th>
                                                     <th class="text-center">Desvio</th>
-                                                    <th class="text-center">Status</th>
+                                                    <th class="text-end">Falta p/ Equilibrar</th>
+                                                    <th class="text-center">Ação</th>
                                                 </tr>
                                             </thead>
                                             <tbody>
-                                                @if (ViewBag.PainelRebalanceamento != null)
+                                                @if (itensRebalCalculados.Any())
                                                 {
-                                                    foreach (var item in (List<ItemRebalanceamentoViewModel>)ViewBag.PainelRebalanceamento)
+                                                    foreach (var row in itensRebalCalculados)
                                                     {
-                                                        // Configuração visual dinâmica para as linhas
+                                                        var item = row.Item;
                                                         string corDesvio = item.Desvio < 0 ? "text-danger" : "text-success";
 
                                                         string badgeStatus = "bg-secondary";
@@ -96,17 +299,17 @@
                                                         if (item.Status.Contains("APORTAR"))
                                                         {
                                                             badgeStatus = "bg-warning text-dark";
-                                                            iconeStatus = "bi-arrow-down";
+                                                            iconeStatus = "bi-arrow-up-circle";
                                                         }
                                                         else if (item.Status.Contains("AGUARDAR") || item.Status.Contains("OK"))
                                                         {
                                                             badgeStatus = "bg-success";
-                                                            iconeStatus = "bi-check";
+                                                            iconeStatus = "bi-check-circle";
                                                         }
                                                         else if (item.Status.Contains("REDUZIR"))
                                                         {
                                                             badgeStatus = "bg-danger";
-                                                            iconeStatus = "bi-arrow-up";
+                                                            iconeStatus = "bi-pause-circle";
                                                         }
 
                                                         string emojiClasse = item.Categoria.ToUpper() switch
@@ -117,27 +320,33 @@
                                                             var c when c.Contains("GLOBAL") || c.Contains("CRIPTO") => "🌍 Global",
                                                             _ => "📦 " + item.Categoria
                                                         };
-                                                    
-                                                        <tr>
-                                                            <td class="fw-bold">@emojiClasse</td>
-                                                            <td class="text-center fw-semibold text-muted">
-                                                                @item.ValorAtual.ToString("C2", System.Globalization.CultureInfo.GetCultureInfo("pt-BR"))
-                                                            </td>
-                                                            <td class="text-center">
-                                                                @item.PercentualAlvo.ToString("N0")%
-                                                            </td>
-                                                            
-                                                            <td class="text-center fw-semibold text-muted">
-                                                                @item.PercentualAtual.ToString("N1")%
-                                                            </td>
 
-                                                            <td class="text-center fw-bold @corDesvio">
+                                                        int larguraBarra = (int)Math.Min(100, Math.Max(0, item.PercentualAtual));
+
+                                                        <tr>
+                                                            <td class="fw-bold text-nowrap">@emojiClasse</td>
+                                                            <td class="text-end fw-semibold text-muted text-nowrap">
+                                                                @item.ValorAtual.ToString("C2", ptBr)
+                                                            </td>
+                                                            <td class="text-center" style="min-width: 110px;">
+                                                                <div class="d-flex justify-content-between" style="font-size: .72rem;">
+                                                                    <span class="fw-bold">@item.PercentualAtual.ToString("N1")%</span>
+                                                                    <span class="text-muted">Alvo @item.PercentualAlvo.ToString("N0")%</span>
+                                                                </div>
+                                                                <div class="progress mt-1" style="height: 5px;">
+                                                                    <div class="progress-bar @(item.Desvio < -1 ? "bg-warning" : item.Desvio > 3 ? "bg-danger" : "bg-success")"
+                                                                         style="width: @larguraBarra%"></div>
+                                                                </div>
+                                                            </td>
+                                                            <td class="text-center fw-bold @corDesvio text-nowrap">
                                                                 @(item.Desvio > 0 ? "+" : "")@item.Desvio.ToString("N1")%
                                                             </td>
-
+                                                            <td class="text-end fw-semibold text-nowrap @(row.FaltaSemVender > 0 ? "text-primary" : "text-muted")">
+                                                                @(row.FaltaSemVender > 0 ? row.FaltaSemVender.ToString("C2", ptBr) : "—")
+                                                            </td>
                                                             <td class="text-center">
-                                                                <span class="badge @badgeStatus rounded-pill px-3 py-1 fw-bold shadow-xs" style="font-size: 0.75rem;">
-                                                                    <i class="bi @iconeStatus me-1"></i> @item.Status
+                                                                <span class="badge @badgeStatus rounded-pill px-2 py-1 fw-bold" style="font-size: 0.7rem;">
+                                                                    <i class="bi @iconeStatus me-1"></i>@item.Status
                                                                 </span>
                                                             </td>
                                                         </tr>
@@ -147,28 +356,255 @@
                                                 {
                                                     <tr>
                                                         <td colspan="6" class="text-center text-muted py-4">
-                                                            <i class="bi bi-exclamation-triangle me-2 text-warning"></i> Nenhuma meta ou classe mapeada.
+                                                            <i class="bi bi-exclamation-triangle me-2 text-warning"></i>Nenhuma meta configurada. Clique em <strong>Alterar Metas</strong> acima.
                                                         </td>
                                                     </tr>
                                                 }
                                             </tbody>
                                         </table>
                                     </div>
+                                    @if (totalParaEquilibrar > 0)
+                                    {
+                                        <div class="mt-3 pt-2 border-top d-flex flex-wrap justify-content-between align-items-center gap-2 small text-muted">
+                                            <span>
+                                                <i class="bi bi-info-circle text-info me-1"></i>
+                                                Para equilibrar <strong>sem vender nenhum ativo</strong> (evitando IR), faltam
+                                                <strong class="text-primary">@totalParaEquilibrar.ToString("C2", ptBr)</strong> em novos aportes.
+                                            </span>
+                                            @if (mesesEquilibrio > 0)
+                                            {
+                                                <span class="badge text-bg-info rounded-pill">~@FormatarPrazo(mesesEquilibrio) no ritmo atual</span>
+                                            }
+                                        </div>
+                                    }
                                 </div>
                             </div>
 
-                            <div class="col-md-5">
+                            <div class="col-lg-5">
                                 <div class="card border-0 bg-dark text-white rounded-4 shadow-sm h-100">
                                     <div class="card-body p-4 d-flex flex-column justify-content-between">
                                         <div>
-                                            <h6 class="text-uppercase small fw-bold text-success mb-2"><i class="bi bi-lightning-charge-fill me-1"></i>Aporte Inteligente</h6>
-                                            <h4 class="fw-bold mb-3">Sugestão de Rebalanceamento</h4>
+                                            <h6 class="text-uppercase small fw-bold text-success mb-1">
+                                                <i class="bi bi-lightning-charge-fill me-1"></i>Como Balancear Agora
+                                            </h6>
+                                            <h5 class="fw-bold mb-3">Distribuição do Próximo Aporte</h5>
 
-                                            <div class="p-3 bg-white bg-opacity-10 rounded-3 border border-secondary border-opacity-20 mb-3">
-                                                <h5 class="mb-1 text-warning fw-bold"><i class="bi bi-wallet2 me-2"></i>@Model.SugestaoAporteCategoria</h5>
-                                                <p class="small text-white-50 m-0">@Model.SugestaoAporteJustificativa</p>
+                                            <div class="mb-3">
+                                                <label for="inputValorAporteRebal" class="form-label small text-white-50 mb-1">
+                                                    Quanto você pretende investir agora? (R$)
+                                                </label>
+                                                <div class="input-group input-group-sm">
+                                                    <span class="input-group-text bg-secondary bg-opacity-25 text-white border-secondary">R$</span>
+                                                    <input type="number" id="inputValorAporteRebal"
+                                                           class="form-control bg-dark text-white border-secondary fw-bold"
+                                                           min="0" step="50"
+                                                           value="@aporteMensalSugerido.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)"
+                                                           oninput="recalcularSimuladorAporte()" />
+                                                </div>
                                             </div>
+
+                                            <div id="listaDistribuicaoAporte" class="d-flex flex-column gap-2 mb-3"></div>
                                         </div>
+
+                                        <div class="p-3 bg-white bg-opacity-10 rounded-3 border border-secondary border-opacity-25">
+                                            <div class="small text-warning fw-bold mb-1">
+                                                <i class="bi bi-bullseye me-1"></i>Prioridade: @(string.IsNullOrWhiteSpace(Model.SugestaoAporteCategoria) ? (classeMaisAtrasada?.Item.Categoria ?? "Carteira equilibrada") : Model.SugestaoAporteCategoria)
+                                            </div>
+                                            <p class="small text-white-50 m-0">@Model.SugestaoAporteJustificativa</p>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        @* ===== LINHA 2: SETORES QUE ESTÃO FICANDO PARA TRÁS ===== *@
+                        <div class="row g-3 mb-3">
+                            <div class="col-md-6">
+                                <div class="bg-white p-3 rounded-4 shadow-sm h-100">
+                                    <h6 class="fw-bold text-dark mb-1">
+                                        <i class="bi bi-graph-up-arrow text-primary me-2"></i>Setores de Ações Mais Atrasados
+                                    </h6>
+                                    <small class="text-muted d-block mb-3">Menores pesos dentro da sua carteira de Ações — bons candidatos para o próximo aporte.</small>
+                                    @if (setoresAcoes.Any())
+                                    {
+                                        <div class="d-flex flex-column gap-2">
+                                            @foreach (var s in setoresAcoes.Take(4))
+                                            {
+                                                bool muitoBaixo = s.Percentual < 12m && setoresAcoes.Count >= 3;
+                                                bool concentrado = s.Percentual > 30m && setoresAcoes.Count >= 2;
+                                                <div class="p-2 px-3 rounded-3 border d-flex justify-content-between align-items-center gap-2 small">
+                                                    <div>
+                                                        <div class="fw-bold">
+                                                            @s.Nome
+                                                            @if (muitoBaixo)
+                                                            {
+                                                                <span class="badge text-bg-warning ms-1" style="font-size: .65rem;">Para trás</span>
+                                                            }
+                                                            else if (concentrado)
+                                                            {
+                                                                <span class="badge text-bg-danger ms-1" style="font-size: .65rem;">Concentrado</span>
+                                                            }
+                                                        </div>
+                                                        <div class="text-muted" style="font-size: .75rem;">
+                                                            Ativos: @string.Join(", ", s.Tickers)
+                                                        </div>
+                                                    </div>
+                                                    <div class="text-end text-nowrap">
+                                                        <div class="fw-bold text-primary">@s.Percentual.ToString("N1")%</div>
+                                                        <div class="text-muted" style="font-size: .72rem;">@s.Valor.ToString("C0", ptBr)</div>
+                                                    </div>
+                                                </div>
+                                            }
+                                        </div>
+                                    }
+                                    else
+                                    {
+                                        <div class="text-muted small py-2">Nenhuma ação classificada por setor ainda.</div>
+                                    }
+                                </div>
+                            </div>
+
+                            <div class="col-md-6">
+                                <div class="bg-white p-3 rounded-4 shadow-sm h-100">
+                                    <h6 class="fw-bold text-dark mb-1">
+                                        <i class="bi bi-building text-warning me-2"></i>Segmentos de FIIs Mais Atrasados
+                                    </h6>
+                                    <small class="text-muted d-block mb-3">Segmentos com menor participação na parcela de Fundos Imobiliários.</small>
+                                    @if (segmentosFiis.Any())
+                                    {
+                                        <div class="d-flex flex-column gap-2">
+                                            @foreach (var s in segmentosFiis.Take(4))
+                                            {
+                                                bool muitoBaixo = s.Percentual < 15m && segmentosFiis.Count >= 3;
+                                                bool concentrado = s.Percentual > 35m && segmentosFiis.Count >= 2;
+                                                <div class="p-2 px-3 rounded-3 border d-flex justify-content-between align-items-center gap-2 small">
+                                                    <div>
+                                                        <div class="fw-bold">
+                                                            @s.Nome
+                                                            @if (muitoBaixo)
+                                                            {
+                                                                <span class="badge text-bg-warning ms-1" style="font-size: .65rem;">Para trás</span>
+                                                            }
+                                                            else if (concentrado)
+                                                            {
+                                                                <span class="badge text-bg-danger ms-1" style="font-size: .65rem;">Concentrado</span>
+                                                            }
+                                                        </div>
+                                                        <div class="text-muted" style="font-size: .75rem;">
+                                                            Ativos: @string.Join(", ", s.Tickers)
+                                                        </div>
+                                                    </div>
+                                                    <div class="text-end text-nowrap">
+                                                        <div class="fw-bold text-warning">@s.Percentual.ToString("N1")%</div>
+                                                        <div class="text-muted" style="font-size: .72rem;">@s.Valor.ToString("C0", ptBr)</div>
+                                                    </div>
+                                                </div>
+                                            }
+                                        </div>
+                                    }
+                                    else
+                                    {
+                                        <div class="text-muted small py-2">Nenhum FII classificado por segmento ainda.</div>
+                                    }
+                                </div>
+                            </div>
+                        </div>
+
+                        @* ===== LINHA 3: O QUE FAZER NO FUTURO (PLANO DE AÇÃO EM 3 PASSOS) ===== *@
+                        <div class="bg-white p-3 rounded-4 shadow-sm">
+                            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                                <h6 class="fw-bold text-dark mb-0">
+                                    <i class="bi bi-compass-fill text-info me-2"></i>Plano de Ação para o Futuro
+                                </h6>
+                                <span class="badge text-bg-light border rounded-pill">
+                                    Yield médio estimado: @((yieldMensalEstimado * 100m).ToString("N2"))%/mês · Aporte base: @aporteMensalSugerido.ToString("C0", ptBr)/mês
+                                </span>
+                            </div>
+
+                            <div class="row g-3">
+                                <div class="col-md-4">
+                                    <div class="p-3 rounded-3 border h-100">
+                                        <div class="small text-uppercase fw-bold text-primary mb-1">1. Curto Prazo (Próximo Mês)</div>
+                                        <p class="small mb-2">
+                                            @if (classeMaisAtrasada != null && classeMaisAtrasada.Item.Desvio < -0.5m)
+                                            {
+                                                <span>
+                                                    Direcione o próximo aporte para <strong>@classeMaisAtrasada.Item.Categoria</strong>
+                                                    (está <strong>@Math.Abs(classeMaisAtrasada.Item.Desvio).ToString("N1")%</strong> abaixo da meta).
+                                                </span>
+                                            }
+                                            else
+                                            {
+                                                <span>Sua alocação macro está bem alinhada às metas. Divida o próximo aporte conforme os percentuais alvo.</span>
+                                            }
+                                        </p>
+                                        @if (setoresAcoes.Any() || segmentosFiis.Any())
+                                        {
+                                            <div class="small text-muted">
+                                                @if (setoresAcoes.Any())
+                                                {
+                                                    <div>• Ações mais atrasadas: <strong>@setoresAcoes[0].Nome</strong> (@setoresAcoes[0].Percentual.ToString("N1")%)</div>
+                                                }
+                                                @if (segmentosFiis.Any())
+                                                {
+                                                    <div>• FIIs mais atrasados: <strong>@segmentosFiis[0].Nome</strong> (@segmentosFiis[0].Percentual.ToString("N1")%)</div>
+                                                }
+                                            </div>
+                                        }
+                                    </div>
+                                </div>
+
+                                <div class="col-md-4">
+                                    <div class="p-3 rounded-3 border h-100">
+                                        <div class="small text-uppercase fw-bold text-warning mb-1">2. Médio Prazo (Balanceamento)</div>
+                                        <p class="small mb-2">
+                                            @if (classesAcimaMeta.Any())
+                                            {
+                                                <span>
+                                                    <strong>Pause compras</strong> em <strong>@string.Join(", ", classesAcimaMeta.Select(c => c.Item.Categoria))</strong>
+                                                    para diluir naturalmente sem vender nem pagar imposto.
+                                                </span>
+                                            }
+                                            else
+                                            {
+                                                <span>Nenhuma classe está estourando a meta — mantenha aportes constantes e reinvestimento dos dividendos.</span>
+                                            }
+                                        </p>
+                                        @if (ativosConcentrados.Any())
+                                        {
+                                            <div class="small text-danger">
+                                                <i class="bi bi-exclamation-triangle-fill me-1"></i>
+                                                Atenção à concentração: @string.Join(", ", ativosConcentrados.Select(a => $"{a.TickerExibicao} ({a.Pct:N0}%)")).
+                                            </div>
+                                        }
+                                        else if (mesesEquilibrio > 0)
+                                        {
+                                            <div class="small text-muted">
+                                                Equilíbrio total estimado em <strong>@FormatarPrazo(mesesEquilibrio)</strong> mantendo os aportes.
+                                            </div>
+                                        }
+                                    </div>
+                                </div>
+
+                                <div class="col-md-4">
+                                    <div class="p-3 rounded-3 border h-100">
+                                        <div class="small text-uppercase fw-bold text-success mb-1">3. Longo Prazo (Cobertura dos Gastos)</div>
+                                        @if (gastoMensalBase > 0)
+                                        {
+                                            <div class="small mb-2">
+                                                Hoje sua renda passiva cobre <strong>@coberturaAtualPct.ToString("N1")%</strong> dos gastos (@rendaPassivaAtual.ToString("C0", ptBr) / @gastoMensalBase.ToString("C0", ptBr)).
+                                            </div>
+                                            <div class="small text-muted">
+                                                <div>• <strong>50% dos gastos:</strong> @patrimonioPara50Pct.ToString("C0", ptBr) <span class="badge text-bg-light border ms-1">@FormatarPrazo(mesesAte50)</span></div>
+                                                <div class="mt-1">• <strong>100% dos gastos:</strong> @patrimonioPara100Pct.ToString("C0", ptBr) <span class="badge text-bg-success ms-1">@FormatarPrazo(mesesAte100)</span></div>
+                                            </div>
+                                        }
+                                        else
+                                        {
+                                            <div class="small text-muted">
+                                                Cadastre suas despesas mensais na aba Financeiro para projetarmos em quanto tempo sua renda passiva cobrirá 50% e 100% dos gastos.
+                                            </div>
+                                        }
                                     </div>
                                 </div>
                             </div>
@@ -184,6 +620,56 @@
 <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 
 <script>
+    const REBAL_DADOS_INICIAIS = @Html.Raw(Json.Serialize(dadosSimuladorJs));
+
+    function recalcularSimuladorAporte() {
+        const box = document.getElementById('listaDistribuicaoAporte');
+        const input = document.getElementById('inputValorAporteRebal');
+        if (!box || !input) return;
+
+        const aporte = Math.max(0, parseFloat(input.value) || 0);
+        const totalAtual = REBAL_DADOS_INICIAIS.reduce((s, x) => s + (x.valorAtual || 0), 0);
+
+        if (!REBAL_DADOS_INICIAIS.length) {
+            box.innerHTML = '<div class="small text-white-50">Configure suas metas percentuais para receber a divisão automática do aporte.</div>';
+            return;
+        }
+
+        if (aporte <= 0) {
+            box.innerHTML = '<div class="small text-white-50">Digite um valor acima de R$ 0 para simular como dividir o aporte.</div>';
+            return;
+        }
+
+        // Calcula o déficit real após somar o novo aporte (só compra quem fica abaixo do alvo)
+        const novoTotal = totalAtual + aporte;
+        const deficits = REBAL_DADOS_INICIAIS.map(c => {
+            const alvoValor = novoTotal * ((c.alvo || 0) / 100);
+            const falta = Math.max(0, alvoValor - (c.valorAtual || 0));
+            return { ...c, falta };
+        });
+
+        const somaFaltas = deficits.reduce((s, x) => s + x.falta, 0);
+        const alocacoes = deficits.map(c => {
+            const valorAportar = somaFaltas > 0
+                ? aporte * (c.falta / somaFaltas)
+                : aporte * ((c.alvo || 0) / 100);
+            const pctDepois = novoTotal > 0 ? (((c.valorAtual || 0) + valorAportar) / novoTotal) * 100 : 0;
+            return { ...c, valorAportar, pctDepois };
+        }).filter(c => c.valorAportar >= 1).sort((a, b) => b.valorAportar - a.valorAportar);
+
+        const fmt = v => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+
+        box.innerHTML = alocacoes.map(a => `
+            <div class="p-2 px-3 rounded-3 bg-white bg-opacity-10 d-flex justify-content-between align-items-center gap-2 small">
+                <div>
+                    <div class="fw-bold text-white">${a.categoria}</div>
+                    <div class="text-white-50" style="font-size: .72rem;">${(a.atual || 0).toFixed(1)}% → <strong class="text-info">${a.pctDepois.toFixed(1)}%</strong> (alvo ${(a.alvo || 0).toFixed(0)}%)</div>
+                </div>
+                <span class="badge text-bg-success fs-6 px-3 py-1">${fmt(a.valorAportar)}</span>
+            </div>
+        `).join('');
+    }
+
     function abrirConfiguracaoMetasRapido() {
         const modalDetalhes = bootstrap.Modal.getInstance(document.getElementById('modalRendimentosERebalanceamento'));
         const modalDetalhes1 = bootstrap.Modal.getInstance(document.getElementById('modalDiagnosticoAlocacao'));
@@ -197,81 +683,7 @@
     }
 
     document.addEventListener("DOMContentLoaded", function () {
-        @{
-                var mapaAcoesBanco = (Model.ListaTickersAcoes ?? new List<Recomendacao>())
-                        .DistinctBy(x => x.Ticker.ToUpper())
-                        .ToDictionary(x => x.Ticker.ToUpper(), x => new
-                        {
-                                TipoAcao = string.IsNullOrEmpty(x.TipoAcao) ? "Outros" : x.TipoAcao,
-                                TipoAtivo = string.IsNullOrEmpty(x.TipoAtivo) ? "Outros" : x.TipoAtivo
-                        });
-
-                var mapaFiisBanco = (Model.ListaTickersFiis ?? new List<RecomendacaoFii>())
-                        .DistinctBy(x => x.Ticker.ToUpper())
-                        .ToDictionary(x => x.Ticker.ToUpper(), x => new
-                        {
-                                Segmento = string.IsNullOrEmpty(x.Segmento) ? "Outros" : x.Segmento,
-                                TipoFii = string.IsNullOrEmpty(x.TipoFii) ? "Outros" : x.TipoFii
-                        });
-
-                var mapaGeraisBanco = (Model.ListaTickersGerais ?? new List<AtivoGeral>())
-                        .DistinctBy(x => x.Ticker.ToUpper())
-                        .ToDictionary(x => x.Ticker.ToUpper(), x => new
-                        {
-                                Classe = string.IsNullOrEmpty(x.ClasseAtivo) ? "Outros" : x.ClasseAtivo,
-                                Nome = x.Nome
-                        });
-
-                var itensCarteiraConsolidados = Model.Itens
-                        .Where(x => !string.IsNullOrEmpty(x.Ticker))
-                        .GroupBy(x => x.Ticker.ToUpper())
-                        .Select(g => new
-                        {
-                                Ticker = g.Key,
-                                TickerExibicao = g.Key.Replace(".SA", "").Replace("-USD", "").Replace("=X", ""),
-                                ValorTotal = g.Sum(x => (decimal)x.Quantidade * (x.PrecoAtual > 0 ? x.PrecoAtual : x.PrecoMedio))
-                        })
-                        .Where(x => x.ValorTotal > 0)
-                        .ToList();
-
-                var acoesGrafico = itensCarteiraConsolidados
-                        .Where(x => mapaAcoesBanco.ContainsKey(x.Ticker))
-                        .Select(x => new
-                        {
-                                x.TickerExibicao,
-                                x.ValorTotal,
-                                TipoAcao = mapaAcoesBanco[x.Ticker].TipoAcao,
-                                TipoAtivo = mapaAcoesBanco[x.Ticker].TipoAtivo
-                        }).ToList();
-
-                var fiisGrafico = itensCarteiraConsolidados
-                        .Where(x => mapaFiisBanco.ContainsKey(x.Ticker))
-                        .Select(x => new
-                        {
-                                x.TickerExibicao,
-                                x.ValorTotal,
-                                Segmento = mapaFiisBanco[x.Ticker].Segmento,
-                                TipoFii = mapaFiisBanco[x.Ticker].TipoFii
-                        }).ToList();
-
-                var geraisGrafico = itensCarteiraConsolidados
-                        .Where(x => mapaGeraisBanco.ContainsKey(x.Ticker))
-                        .Select(x => new
-                        {
-                                x.TickerExibicao,
-                                x.ValorTotal,
-                                Classe = mapaGeraisBanco[x.Ticker].Classe,
-                                Nome = mapaGeraisBanco[x.Ticker].Nome
-                        }).ToList();
-
-                decimal totalFinanceiroAcoes = acoesGrafico.Sum(x => x.ValorTotal);
-                decimal totalFinanceiroFiis = fiisGrafico.Sum(x => x.ValorTotal);
-                decimal totalFinanceiroGerais = geraisGrafico.Sum(x => x.ValorTotal);
-                // Renda Fixa não tem gráfico próprio, mas faz parte da carteira e das metas: entra na distribuição geral
-                decimal totalFinanceiroRF = Model.Itens
-                        .Where(x => x.TipoAtivo == "RendaFixa")
-                        .Sum(x => (decimal)x.Quantidade * (x.PrecoAtual > 0 ? x.PrecoAtual : x.PrecoMedio));
-        }
+        recalcularSimuladorAporte();
 
         const CORES_PALETA = ['#003366', '#fd7e14', '#20c997', '#6f42c1', '#336699', '#ffc107', '#e83e8c', '#6699cc', '#28a745', '#99ccff', '#dc3545', '#17a2b8', '#6c757d'];
 
