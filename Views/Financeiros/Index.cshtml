@@ -334,7 +334,7 @@
                                 string pagGrupo = primeiro.Pagamento ?? string.Empty;
                                 string dataTexto = primeiro.Data.Date == ultimo.Data.Date
                                     ? primeiro.Data.ToString("dd MMM")
-                                    : $"{primeiro.Data:dd}–{ultimo:dd MMM}";
+                                    : $"{primeiro.Data:dd}–{ultimo.Data:dd MMM}";
                                 string iconeGrupo = catGrupo switch
                                 {
                                     "Salário" => "bi-cash-stack",
