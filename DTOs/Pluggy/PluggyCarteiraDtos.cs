@@ -14,6 +14,10 @@ namespace Acoes_Fiis.DTOs.Pluggy
         public string ItensElaTexto { get; set; } = string.Empty;
         public string ItensCasalTexto { get; set; } = string.Empty;
         public DateTime? UltimaSincronizacao { get; set; }
+        public bool AutoCarteiraAtiva { get; set; } = true;
+        public int IntervaloDiasCarteira { get; set; } = 10;
+        public DateTime? ProximaSincronizacaoCarteira =>
+            UltimaSincronizacao.HasValue ? UltimaSincronizacao.Value.AddDays(IntervaloDiasCarteira) : null;
     }
 
     public class PluggyConexaoStatusDto

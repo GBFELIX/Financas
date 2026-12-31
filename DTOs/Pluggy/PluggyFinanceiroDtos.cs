@@ -123,6 +123,7 @@ namespace Acoes_Fiis.DTOs.Pluggy
         public bool IncluirDespesas { get; set; } = true;
         public bool IncluirCartao { get; set; } = true;
         public bool IncluirContaBancaria { get; set; } = true;
+        public bool IgnorarPendentes { get; set; } = false;
     }
 
     public class PluggyPreviaTransacoesResultadoDto

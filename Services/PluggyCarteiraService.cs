@@ -61,7 +61,9 @@ namespace Acoes_Fiis.Services
                 ItensGabrielTexto = string.Join("\n", _config.ObterItemIdsDiretos("Gabriel")),
                 ItensElaTexto = string.Join("\n", _config.ObterItemIdsDiretos("Ela")),
                 ItensCasalTexto = string.Join("\n", _config.ObterItemIdsDiretos("Casal")),
-                UltimaSincronizacao = _config.UltimaSincronizacao
+                UltimaSincronizacao = _config.UltimaSincronizacao,
+                AutoCarteiraAtiva = _config.SincronizacaoAutomaticaCarteiraAtiva,
+                IntervaloDiasCarteira = _config.IntervaloDiasCarteira
             };
         }
 

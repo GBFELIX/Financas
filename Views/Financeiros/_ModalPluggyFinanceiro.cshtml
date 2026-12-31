@@ -6,6 +6,9 @@
     var inicioMes = new DateTime(Model.AnoAtual, Model.MesAtual, 1);
     var fimMes = inicioMes.AddMonths(1).AddDays(-1);
     bool pluggyPronto = ViewBag.PluggyPronto == true;
+    bool autoCartaoAtivo = ViewBag.PluggyAutoCartaoAtivo == true;
+    int intervaloHorasCartao = ViewBag.PluggyIntervaloHorasCartao is int h ? h : 24;
+    DateTime? ultimaSincCartao = ViewBag.PluggyUltimaSincCartao as DateTime?;
 }
 
 <div class="modal fade" id="modalPluggyFinanceiro" tabindex="-1" aria-hidden="true">
@@ -16,7 +19,17 @@
                     <i class="bi bi-plug-fill text-info fs-5"></i>
                     <div>
                         <h5 class="modal-title fw-bold mb-0">Importar Extrato &amp; Cartão — Meu Pluggy</h5>
-                        <small class="text-white-50">Visão: <strong class="text-white">@nomeVisao</strong> · contas bancárias e faturas via Open Finance</small>
+                        <small class="text-white-50">
+                            Visão: <strong class="text-white">@nomeVisao</strong>
+                            @if (autoCartaoAtivo)
+                            {
+                                <span class="badge text-bg-success ms-1">Cartão auto: a cada @(intervaloHorasCartao)h</span>
+                            }
+                            @if (ultimaSincCartao.HasValue)
+                            {
+                                <span> · Último cartão: @ultimaSincCartao.Value.ToString("dd/MM/yyyy HH:mm")</span>
+                            }
+                        </small>
                     </div>
                 </div>
                 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Fechar"></button>

@@ -44,6 +44,7 @@ namespace Acoes_Fiis.Data
             // Serviços em segundo plano
             services.AddHostedService<AtivosBackgroundService>();
             services.AddHostedService<BackupBackgroundService>();
+            services.AddHostedService<PluggyBackgroundService>();
 
             return services;
         }

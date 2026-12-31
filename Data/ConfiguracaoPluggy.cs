@@ -28,6 +28,12 @@ namespace Acoes_Fiis.Data
         public string? ClientSecret { get; set; }
         public Dictionary<string, List<string>> Conexoes { get; set; } = new(StringComparer.OrdinalIgnoreCase);
         public DateTime? UltimaSincronizacao { get; set; }
+        public DateTime? UltimaSincronizacaoCartao { get; set; }
+        public bool? SincronizacaoAutomaticaCarteiraAtiva { get; set; }
+        public int? IntervaloDiasCarteira { get; set; }
+        public bool? SincronizacaoAutomaticaCartaoAtiva { get; set; }
+        public int? IntervaloHorasCartao { get; set; }
+        public string? UltimoResumoCartao { get; set; }
     }
 
     /// <summary>
@@ -37,6 +43,8 @@ namespace Acoes_Fiis.Data
     public class ConfiguracaoPluggy
     {
         public const string UrlPadrao = "https://api.pluggy.ai";
+        public const int IntervaloDiasCarteiraPadrao = 10;
+        public const int IntervaloHorasCartaoPadrao = 24;
 
         private readonly IConfiguration _configuration;
         private readonly string _caminhoArquivoLocal;
@@ -63,6 +71,18 @@ namespace Acoes_Fiis.Data
 
         public bool TemCredenciais => !string.IsNullOrWhiteSpace(ClientId) && !string.IsNullOrWhiteSpace(ClientSecret);
 
+        public bool SincronizacaoAutomaticaCarteiraAtiva =>
+            bool.TryParse(_configuration["Pluggy:SincronizacaoAutomaticaCarteiraAtiva"], out var v) ? v : true;
+
+        public int IntervaloDiasCarteira =>
+            int.TryParse(_configuration["Pluggy:IntervaloDiasCarteira"], out var d) && d >= 1 ? d : IntervaloDiasCarteiraPadrao;
+
+        public bool SincronizacaoAutomaticaCartaoAtiva =>
+            bool.TryParse(_configuration["Pluggy:SincronizacaoAutomaticaCartaoAtiva"], out var v) ? v : true;
+
+        public int IntervaloHorasCartao =>
+            int.TryParse(_configuration["Pluggy:IntervaloHorasCartao"], out var h) && h >= 1 ? h : IntervaloHorasCartaoPadrao;
+
         public DateTime? UltimaSincronizacao
         {
             get
@@ -73,6 +93,39 @@ namespace Acoes_Fiis.Data
                 var local = LerArquivoLocalSeguro();
                 return local?.Pluggy?.UltimaSincronizacao;
             }
+        }
+
+        public DateTime? UltimaSincronizacaoCartao
+        {
+            get
+            {
+                var raw = _configuration["Pluggy:UltimaSincronizacaoCartao"];
+                if (DateTime.TryParse(raw, out var dt)) return dt;
+
+                var local = LerArquivoLocalSeguro();
+                return local?.Pluggy?.UltimaSincronizacaoCartao;
+            }
+        }
+
+        public string? UltimoResumoCartao =>
+            _configuration["Pluggy:UltimoResumoCartao"] ?? LerArquivoLocalSeguro()?.Pluggy?.UltimoResumoCartao;
+
+        public bool DeveSincronizarCarteiraAgora()
+        {
+            if (!TemCredenciais || !SincronizacaoAutomaticaCarteiraAtiva) return false;
+            if (ObterConexoesParaVisao("Casal").Count == 0) return false;
+
+            var ultima = UltimaSincronizacao;
+            return !ultima.HasValue || (DateTime.Now - ultima.Value) >= TimeSpan.FromDays(IntervaloDiasCarteira);
+        }
+
+        public bool DeveSincronizarCartaoAgora()
+        {
+            if (!TemCredenciais || !SincronizacaoAutomaticaCartaoAtiva) return false;
+            if (ObterConexoesParaVisao("Casal").Count == 0) return false;
+
+            var ultima = UltimaSincronizacaoCartao;
+            return !ultima.HasValue || (DateTime.Now - ultima.Value) >= TimeSpan.FromHours(IntervaloHorasCartao);
         }
 
         public List<string> ObterItemIdsDiretos(string dono)
@@ -202,6 +255,43 @@ namespace Acoes_Fiis.Data
                 }
 
                 atual.Pluggy.UltimaSincronizacao = quando;
+                await EscreverArquivoLocalAsync(atual);
+                RecarregarConfiguracao();
+            }
+            finally
+            {
+                _lock.Release();
+            }
+        }
+
+        public async Task RegistrarUltimaSincronizacaoCartaoAsync(DateTime quando, string? resumo = null)
+        {
+            await _lock.WaitAsync();
+            try
+            {
+                var atual = LerArquivoLocalSeguro() ?? new PluggyLocalFileModel();
+                atual.Pluggy ??= new PluggyLocalSection();
+
+                if (string.IsNullOrWhiteSpace(atual.Pluggy.BaseUrl))
+                    atual.Pluggy.BaseUrl = BaseUrl;
+
+                if (string.IsNullOrWhiteSpace(atual.Pluggy.ClientId) && !string.IsNullOrWhiteSpace(ClientId))
+                    atual.Pluggy.ClientId = ClientId;
+
+                if (atual.Pluggy.Conexoes == null || atual.Pluggy.Conexoes.Count == 0)
+                {
+                    atual.Pluggy.Conexoes = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase)
+                    {
+                        ["Gabriel"] = ObterItemIdsDiretos("Gabriel"),
+                        ["Ela"] = ObterItemIdsDiretos("Ela"),
+                        ["Casal"] = ObterItemIdsDiretos("Casal")
+                    };
+                }
+
+                atual.Pluggy.UltimaSincronizacaoCartao = quando;
+                if (!string.IsNullOrWhiteSpace(resumo))
+                    atual.Pluggy.UltimoResumoCartao = resumo;
+
                 await EscreverArquivoLocalAsync(atual);
                 RecarregarConfiguracao();
             }

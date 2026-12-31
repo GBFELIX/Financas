@@ -192,6 +192,10 @@ namespace Acoes_Fiis.Controllers
             };
 
             ViewBag.PluggyPronto = _pluggyFinanceiro.EstaProntoParaVisao(visao);
+            ViewBag.PluggyAutoCartaoAtivo = _pluggyFinanceiro.AutoCartaoAtivo;
+            ViewBag.PluggyIntervaloHorasCartao = _pluggyFinanceiro.IntervaloHorasCartao;
+            ViewBag.PluggyUltimaSincCartao = _pluggyFinanceiro.UltimaSincronizacaoCartao;
+            ViewBag.PluggyUltimoResumoCartao = _pluggyFinanceiro.UltimoResumoCartao;
             return View(viewModel);
         }
 

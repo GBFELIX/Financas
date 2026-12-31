@@ -21,6 +21,10 @@
                             {
                                 <span> · Última sinc.: @pluggy.UltimaSincronizacao.Value.ToString("dd/MM/yyyy HH:mm")</span>
                             }
+                            @if (pluggy.AutoCarteiraAtiva)
+                            {
+                                <span class="badge text-bg-success ms-1">Auto: a cada @pluggy.IntervaloDiasCarteira dias</span>
+                            }
                         </small>
                     </div>
                 </div>

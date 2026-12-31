@@ -34,6 +34,10 @@ namespace Acoes_Fiis.Services
         }
 
         public bool EstaProntoParaVisao(string visao) => _config.EstaProntoParaVisao(visao);
+        public bool AutoCartaoAtivo => _config.SincronizacaoAutomaticaCartaoAtiva;
+        public int IntervaloHorasCartao => _config.IntervaloHorasCartao;
+        public DateTime? UltimaSincronizacaoCartao => _config.UltimaSincronizacaoCartao;
+        public string? UltimoResumoCartao => _config.UltimoResumoCartao;
 
         public async Task<PluggyPreviaTransacoesResultadoDto> GerarPreviaTransacoesAsync(
             PluggyPreviaTransacoesRequestDto request,
@@ -114,6 +118,12 @@ namespace Acoes_Fiis.Services
 
                         foreach (var tx in transacoes)
                         {
+                            if (request.IgnorarPendentes
+                                && string.Equals(tx.Status, "PENDING", StringComparison.OrdinalIgnoreCase))
+                            {
+                                continue;
+                            }
+
                             decimal valorBruto = tx.AmountInAccountCurrency ?? tx.Amount;
                             decimal valorAbs = Math.Round(Math.Abs(valorBruto), 2);
                             if (valorAbs <= 0m) continue;
@@ -125,6 +135,7 @@ namespace Acoes_Fiis.Services
                             if (tipoFinanceiro == "Despesa" && !request.IncluirDespesas) continue;
 
                             string descricao = LimparDescricao(tx.Description ?? tx.DescriptionRaw);
+                            if (ehCartao && EhPagamentoFatura(descricao)) continue;
                             string pagamento = DeterminarPagamento(tx, ehCartao, descricao);
                             string categoria = ClassificarCategoria(tx.Category, descricao, tipoFinanceiro);
                             DateTime dataLocal = tx.Date.Kind == DateTimeKind.Utc ? tx.Date.ToLocalTime().Date : tx.Date.Date;
@@ -259,6 +270,79 @@ namespace Acoes_Fiis.Services
                 Importadas = novosLancamentos.Count,
                 IgnoradasDuplicadas = ignoradas
             };
+        }
+
+        /// <summary>
+        /// Rotina automática chamada pelo PluggyBackgroundService: busca compras confirmadas (POSTED)
+        /// dos cartões de crédito de todas as conexões configuradas e lança no Financeiro sem duplicar.
+        /// </summary>
+        public async Task<PluggyImportarTransacoesResultadoDto> SincronizarCartaoAutomaticoAsync(CancellationToken ct = default)
+        {
+            DateTime hoje = DateTime.Today;
+            DateTime inicioJanela = _config.UltimaSincronizacaoCartao.HasValue
+                ? _config.UltimaSincronizacaoCartao.Value.Date.AddDays(-5)
+                : hoje.AddDays(-35);
+
+            // Garante sempre pelo menos 15 dias de retrospectiva (compras que demoraram a confirmar)
+            if ((hoje - inicioJanela).TotalDays < 15)
+            {
+                inicioJanela = hoje.AddDays(-15);
+            }
+
+            var previa = await GerarPreviaTransacoesAsync(new PluggyPreviaTransacoesRequestDto
+            {
+                Visao = "Casal",
+                DataInicio = inicioJanela,
+                DataFim = hoje,
+                IncluirCartao = true,
+                IncluirContaBancaria = false,
+                IncluirDespesas = true,
+                IncluirEntradas = false,
+                IgnorarPendentes = true
+            }, ct);
+
+            if (!previa.Sucesso)
+            {
+                return new PluggyImportarTransacoesResultadoDto
+                {
+                    Sucesso = false,
+                    Mensagem = previa.Mensagem ?? "Falha ao consultar cartões no Meu Pluggy."
+                };
+            }
+
+            var novas = previa.Transacoes.Where(t => !t.JaExiste).ToList();
+            PluggyImportarTransacoesResultadoDto resultado;
+
+            if (novas.Count > 0)
+            {
+                resultado = await ImportarTransacoesAsync(new PluggyImportarTransacoesRequestDto
+                {
+                    Visao = "Casal",
+                    TransacoesSelecionadas = novas
+                }, ct);
+            }
+            else
+            {
+                resultado = new PluggyImportarTransacoesResultadoDto
+                {
+                    Sucesso = true,
+                    Mensagem = "Nenhuma nova compra no cartão de crédito.",
+                    Importadas = 0,
+                    IgnoradasDuplicadas = previa.Duplicadas
+                };
+            }
+
+            await _config.RegistrarUltimaSincronizacaoCartaoAsync(DateTime.Now, resultado.Mensagem);
+            return resultado;
+        }
+
+        private static bool EhPagamentoFatura(string descricao)
+        {
+            string u = descricao.ToUpperInvariant();
+            return u.Contains("PAGAMENTO DE FATURA")
+                || u.Contains("PAGAMENTO FATURA")
+                || u.Contains("PGTO FATURA")
+                || u.Contains("PAGAMENTO RECEBIDO");
         }
 
         private async Task<PluggyConexaoStatusDto> ConsultarStatusConexaoAsync(

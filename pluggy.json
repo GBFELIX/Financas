@@ -20,6 +20,10 @@
       "Gabriel": [],
       "Ela": [],
       "Casal": []
-    }
+    },
+    "SincronizacaoAutomaticaCarteiraAtiva": true,
+    "IntervaloDiasCarteira": 10,
+    "SincronizacaoAutomaticaCartaoAtiva": true,
+    "IntervaloHorasCartao": 24
   }
 }
