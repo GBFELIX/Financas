@@ -54,9 +54,12 @@ namespace Acoes_Fiis.Services
             return new PluggyStatusCarteiraDto
             {
                 TemCredenciais = _config.TemCredenciais,
-                ProntoParaVisao = _config.TemCredenciais && conexoesVisao.Count > 0,
+                TemCredenciaisGabriel = _config.TemCredenciaisGabriel,
+                TemCredenciaisEla = _config.TemCredenciaisEla,
+                ProntoParaVisao = _config.EstaProntoParaVisao(visao),
                 QuantidadeConexoesVisao = conexoesVisao.Count,
                 ClientId = _config.ClientId,
+                ClientIdEla = _config.ClientIdEla,
                 BaseUrl = _config.BaseUrl,
                 ItensGabrielTexto = string.Join("\n", _config.ObterItemIdsDiretos("Gabriel")),
                 ItensElaTexto = string.Join("\n", _config.ObterItemIdsDiretos("Ela")),
@@ -75,7 +78,14 @@ namespace Acoes_Fiis.Services
 
             try
             {
-                await _pluggy.ObterApiKeyAsync(forcarRenovacao: true, ct);
+                if (_config.TemCredenciaisGabriel)
+                    await _pluggy.ObterApiKeyAsync(forcarRenovacao: true, ct, dono: "Gabriel");
+
+                if (_config.TemCredenciaisEla)
+                    await _pluggy.ObterApiKeyAsync(forcarRenovacao: true, ct, dono: "Ela");
+
+                if (!_config.TemCredenciaisGabriel && !_config.TemCredenciaisEla)
+                    await _pluggy.ObterApiKeyAsync(forcarRenovacao: true, ct, dono: visao);
             }
             catch (Exception ex)
             {
@@ -158,7 +168,7 @@ namespace Acoes_Fiis.Services
 
                 try
                 {
-                    var investimentos = await _pluggy.ListarInvestimentosAsync(conexao.ItemId, null, ct);
+                    var investimentos = await _pluggy.ListarInvestimentosAsync(conexao.ItemId, null, ct, conexao.Dono);
 
                     foreach (var inv in investimentos)
                     {
@@ -603,7 +613,7 @@ namespace Acoes_Fiis.Services
 
             try
             {
-                var item = await _pluggy.ObterItemAsync(conexao.ItemId, ct);
+                var item = await _pluggy.ObterItemAsync(conexao.ItemId, ct, conexao.Dono);
                 status.Instituicao = item.Connector?.Name ?? "Instituição Pluggy";
                 status.Status = item.Status ?? "DESCONHECIDO";
                 status.UltimaAtualizacao = item.LastUpdatedAt?.ToLocalTime();

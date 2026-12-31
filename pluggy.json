@@ -16,6 +16,8 @@
     "BaseUrl": "https://api.pluggy.ai",
     "ClientId": "",
     "ClientSecret": "",
+    "ClientIdEla": "",
+    "ClientSecretEla": "",
     "Conexoes": {
       "Gabriel": [],
       "Ela": [],

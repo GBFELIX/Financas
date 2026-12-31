@@ -2013,14 +2013,27 @@ namespace Acoes_Fiis.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> SalvarConfiguracaoPluggy([FromBody] PluggySalvarConfigRequestDto? request)
         {
-            if (request == null || string.IsNullOrWhiteSpace(request.ClientId))
+            if (request == null)
             {
-                return Json(new { sucesso = false, mensagem = "Informe o Client ID obtido no Meu Pluggy." });
+                return Json(new { sucesso = false, mensagem = "Dados inválidos." });
             }
 
-            if (string.IsNullOrWhiteSpace(request.ClientSecret) && !_pluggyConfig.TemCredenciais)
+            bool informouGabriel = !string.IsNullOrWhiteSpace(request.ClientId);
+            bool informouEla = !string.IsNullOrWhiteSpace(request.ClientIdEla);
+
+            if (!informouGabriel && !informouEla)
             {
-                return Json(new { sucesso = false, mensagem = "Informe o Client Secret na primeira configuração." });
+                return Json(new { sucesso = false, mensagem = "Informe pelo menos um Client ID (Gabriel ou Suely) obtido no Meu Pluggy." });
+            }
+
+            if (informouGabriel && string.IsNullOrWhiteSpace(request.ClientSecret) && !_pluggyConfig.TemCredenciaisGabriel)
+            {
+                return Json(new { sucesso = false, mensagem = "Informe o Client Secret do Gabriel na primeira configuração." });
+            }
+
+            if (informouEla && string.IsNullOrWhiteSpace(request.ClientSecretEla) && !_pluggyConfig.TemCredenciaisEla)
+            {
+                return Json(new { sucesso = false, mensagem = "Informe o Client Secret da Suely na primeira configuração." });
             }
 
             try
@@ -2031,7 +2044,9 @@ namespace Acoes_Fiis.Controllers
                     ConfiguracaoPluggy.SepararIds(request.ItensGabriel),
                     ConfiguracaoPluggy.SepararIds(request.ItensEla),
                     ConfiguracaoPluggy.SepararIds(request.ItensCasal),
-                    request.BaseUrl);
+                    request.BaseUrl,
+                    request.ClientIdEla,
+                    request.ClientSecretEla);
 
                 _pluggyService.InvalidarCacheToken();
 
@@ -2039,7 +2054,9 @@ namespace Acoes_Fiis.Controllers
                 {
                     sucesso = true,
                     mensagem = "Configuração do Meu Pluggy salva localmente em pluggy.local.json (ignorado pelo Git).",
-                    temCredenciais = _pluggyConfig.TemCredenciais
+                    temCredenciais = _pluggyConfig.TemCredenciais,
+                    temCredenciaisGabriel = _pluggyConfig.TemCredenciaisGabriel,
+                    temCredenciaisEla = _pluggyConfig.TemCredenciaisEla
                 });
             }
             catch (Exception ex)

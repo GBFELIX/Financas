@@ -93,7 +93,7 @@ namespace Acoes_Fiis.Services
 
                 try
                 {
-                    var contas = await _pluggy.ListarContasAsync(conexao.ItemId, ct);
+                    var contas = await _pluggy.ListarContasAsync(conexao.ItemId, ct, conexao.Dono);
 
                     foreach (var conta in contas)
                     {
@@ -120,7 +120,7 @@ namespace Acoes_Fiis.Services
                             Dono = conexao.Dono
                         });
 
-                        var transacoes = await _pluggy.ListarTransacoesAsync(conta.Id, dataInicio, dataFim, ct);
+                        var transacoes = await _pluggy.ListarTransacoesAsync(conta.Id, dataInicio, dataFim, ct, conexao.Dono);
 
                         foreach (var tx in transacoes)
                         {
@@ -453,7 +453,7 @@ namespace Acoes_Fiis.Services
 
             try
             {
-                var item = await _pluggy.ObterItemAsync(conexao.ItemId, ct);
+                var item = await _pluggy.ObterItemAsync(conexao.ItemId, ct, conexao.Dono);
                 status.Instituicao = item.Connector?.Name ?? "Instituição Pluggy";
                 status.Status = item.Status ?? "DESCONHECIDO";
                 status.UltimaAtualizacao = item.LastUpdatedAt?.ToLocalTime();

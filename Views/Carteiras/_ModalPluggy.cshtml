@@ -195,24 +195,55 @@
                             </ol>
                         </div>
 
-                        <div class="row g-3 mb-3">
-                            <div class="col-md-6">
-                                <label class="form-label" for="pluggyInputClientId">Client ID</label>
-                                <input type="text" id="pluggyInputClientId" class="form-control"
-                                       placeholder="Ex.: f8c9b8f0-b8e2-4f0f-b8e2-4f0f8e2f0f8e"
-                                       value="@pluggy.ClientId" autocomplete="off" />
+                        <div class="border rounded-3 p-3 mb-3">
+                            <div class="fw-semibold small mb-2">
+                                <i class="bi bi-person-fill text-primary me-1"></i>Conta Meu Pluggy — Gabriel <span class="text-muted fw-normal">(Principal / Casal)</span>
                             </div>
-                            <div class="col-md-6">
-                                <label class="form-label" for="pluggyInputClientSecret">
-                                    Client Secret
-                                    @if (pluggy.TemCredenciais)
-                                    {
-                                        <span class="badge text-bg-success ms-1">Configurado</span>
-                                    }
-                                </label>
-                                <input type="password" id="pluggyInputClientSecret" class="form-control"
-                                       placeholder="@(pluggy.TemCredenciais ? "Já configurado — deixe em branco para manter" : "Cole o Client Secret gerado no Meu Pluggy")"
-                                       autocomplete="new-password" />
+                            <div class="row g-3">
+                                <div class="col-md-6">
+                                    <label class="form-label" for="pluggyInputClientId">Client ID — Gabriel</label>
+                                    <input type="text" id="pluggyInputClientId" class="form-control"
+                                           placeholder="Ex.: f8c9b8f0-b8e2-4f0f-b8e2-4f0f8e2f0f8e"
+                                           value="@pluggy.ClientId" autocomplete="off" />
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label" for="pluggyInputClientSecret">
+                                        Client Secret — Gabriel
+                                        @if (pluggy.TemCredenciaisGabriel)
+                                        {
+                                            <span class="badge text-bg-success ms-1">Configurado</span>
+                                        }
+                                    </label>
+                                    <input type="password" id="pluggyInputClientSecret" class="form-control"
+                                           placeholder="@(pluggy.TemCredenciaisGabriel ? "Já configurado — deixe em branco para manter" : "Cole o Client Secret do Gabriel")"
+                                           autocomplete="new-password" />
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="border rounded-3 p-3 mb-3">
+                            <div class="fw-semibold small mb-2">
+                                <i class="bi bi-person-heart text-danger me-1"></i>Conta Meu Pluggy — Suely <span class="text-muted fw-normal">(Opcional — preencha se ela tiver conta própria no Meu Pluggy)</span>
+                            </div>
+                            <div class="row g-3">
+                                <div class="col-md-6">
+                                    <label class="form-label" for="pluggyInputClientIdEla">Client ID — Suely</label>
+                                    <input type="text" id="pluggyInputClientIdEla" class="form-control"
+                                           placeholder="Deixe em branco para usar a mesma conta do Gabriel"
+                                           value="@pluggy.ClientIdEla" autocomplete="off" />
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label" for="pluggyInputClientSecretEla">
+                                        Client Secret — Suely
+                                        @if (pluggy.TemCredenciaisEla)
+                                        {
+                                            <span class="badge text-bg-success ms-1">Configurado</span>
+                                        }
+                                    </label>
+                                    <input type="password" id="pluggyInputClientSecretEla" class="form-control"
+                                           placeholder="@(pluggy.TemCredenciaisEla ? "Já configurado — deixe em branco para manter" : "Cole o Client Secret da Suely")"
+                                           autocomplete="new-password" />
+                                </div>
                             </div>
                         </div>
 
@@ -457,6 +488,8 @@
             const payload = {
                 clientId: document.getElementById('pluggyInputClientId').value.trim(),
                 clientSecret: document.getElementById('pluggyInputClientSecret').value.trim(),
+                clientIdEla: document.getElementById('pluggyInputClientIdEla').value.trim(),
+                clientSecretEla: document.getElementById('pluggyInputClientSecretEla').value.trim(),
                 baseUrl: document.getElementById('pluggyInputBaseUrl').value.trim(),
                 itensGabriel: document.getElementById('pluggyInputItensGabriel').value,
                 itensEla: document.getElementById('pluggyInputItensEla').value,
@@ -474,8 +507,14 @@
 
             const dados = await resp.json();
             if (dados.sucesso) {
-                document.getElementById('pluggyInputClientSecret').value = '';
-                document.getElementById('pluggyInputClientSecret').placeholder = 'Já configurado — deixe em branco para manter';
+                if (dados.temCredenciaisGabriel) {
+                    document.getElementById('pluggyInputClientSecret').value = '';
+                    document.getElementById('pluggyInputClientSecret').placeholder = 'Já configurado — deixe em branco para manter';
+                }
+                if (dados.temCredenciaisEla) {
+                    document.getElementById('pluggyInputClientSecretEla').value = '';
+                    document.getElementById('pluggyInputClientSecretEla').placeholder = 'Já configurado — deixe em branco para manter';
+                }
                 pluggyMostrarAlerta('success', dados.mensagem);
             } else {
                 pluggyMostrarAlerta('danger', dados.mensagem || 'Não foi possível salvar a configuração.');

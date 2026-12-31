@@ -6,16 +6,19 @@ namespace Acoes_Fiis.DTOs.Pluggy
     public class PluggyStatusCarteiraDto
     {
         public bool TemCredenciais { get; set; }
+        public bool TemCredenciaisGabriel { get; set; }
+        public bool TemCredenciaisEla { get; set; }
         public bool ProntoParaVisao { get; set; }
         public int QuantidadeConexoesVisao { get; set; }
         public string ClientId { get; set; } = string.Empty;
+        public string ClientIdEla { get; set; } = string.Empty;
         public string BaseUrl { get; set; } = "https://api.pluggy.ai";
         public string ItensGabrielTexto { get; set; } = string.Empty;
         public string ItensElaTexto { get; set; } = string.Empty;
         public string ItensCasalTexto { get; set; } = string.Empty;
         public DateTime? UltimaSincronizacao { get; set; }
         public bool AutoCarteiraAtiva { get; set; } = true;
-        public int IntervaloDiasCarteira { get; set; } = 10;
+        public int IntervaloDiasCarteira { get; set; } = 1;
         public DateTime? ProximaSincronizacaoCarteira =>
             UltimaSincronizacao.HasValue ? UltimaSincronizacao.Value.AddDays(IntervaloDiasCarteira) : null;
     }
@@ -101,6 +104,8 @@ namespace Acoes_Fiis.DTOs.Pluggy
     {
         public string ClientId { get; set; } = string.Empty;
         public string? ClientSecret { get; set; }
+        public string? ClientIdEla { get; set; }
+        public string? ClientSecretEla { get; set; }
         public string? BaseUrl { get; set; }
         public string? ItensGabriel { get; set; }
         public string? ItensEla { get; set; }

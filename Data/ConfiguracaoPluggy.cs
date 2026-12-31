@@ -26,6 +26,8 @@ namespace Acoes_Fiis.Data
         public string? BaseUrl { get; set; }
         public string? ClientId { get; set; }
         public string? ClientSecret { get; set; }
+        public string? ClientIdEla { get; set; }
+        public string? ClientSecretEla { get; set; }
         public Dictionary<string, List<string>> Conexoes { get; set; } = new(StringComparer.OrdinalIgnoreCase);
         public DateTime? UltimaSincronizacao { get; set; }
         public DateTime? UltimaSincronizacaoCartao { get; set; }
@@ -70,7 +72,39 @@ namespace Acoes_Fiis.Data
 
         public string ClientSecret => _configuration["Pluggy:ClientSecret"]?.Trim() ?? string.Empty;
 
-        public bool TemCredenciais => !string.IsNullOrWhiteSpace(ClientId) && !string.IsNullOrWhiteSpace(ClientSecret);
+        public string ClientIdEla => _configuration["Pluggy:ClientIdEla"]?.Trim() ?? string.Empty;
+
+        public string ClientSecretEla => _configuration["Pluggy:ClientSecretEla"]?.Trim() ?? string.Empty;
+
+        public bool TemCredenciaisGabriel => !string.IsNullOrWhiteSpace(ClientId) && !string.IsNullOrWhiteSpace(ClientSecret);
+
+        public bool TemCredenciaisEla => !string.IsNullOrWhiteSpace(ClientIdEla) && !string.IsNullOrWhiteSpace(ClientSecretEla);
+
+        public bool TemCredenciais => TemCredenciaisGabriel || TemCredenciaisEla;
+
+        /// <summary>
+        /// Retorna o par (ClientId, ClientSecret) adequado para o dono informado.
+        /// Para "Ela" (Suely), usa ClientIdEla/ClientSecretEla se configurados; caso contrário usa as credenciais principais.
+        /// </summary>
+        public (string ClientId, string ClientSecret) ObterCredenciais(string? dono)
+        {
+            if (string.Equals(dono, "Ela", StringComparison.OrdinalIgnoreCase) && TemCredenciaisEla)
+                return (ClientIdEla, ClientSecretEla);
+
+            if (TemCredenciaisGabriel)
+                return (ClientId, ClientSecret);
+
+            if (TemCredenciaisEla)
+                return (ClientIdEla, ClientSecretEla);
+
+            return (string.Empty, string.Empty);
+        }
+
+        public bool TemCredenciaisParaDono(string? dono)
+        {
+            var (id, secret) = ObterCredenciais(dono);
+            return !string.IsNullOrWhiteSpace(id) && !string.IsNullOrWhiteSpace(secret);
+        }
 
         public bool SincronizacaoAutomaticaCarteiraAtiva =>
             bool.TryParse(_configuration["Pluggy:SincronizacaoAutomaticaCarteiraAtiva"], out var v) ? v : true;
@@ -198,7 +232,8 @@ namespace Acoes_Fiis.Data
 
         public bool EstaProntoParaVisao(string visao)
         {
-            return TemCredenciais && ObterConexoesParaVisao(visao).Count > 0;
+            var conexoes = ObterConexoesParaVisao(visao);
+            return conexoes.Any(c => TemCredenciaisParaDono(c.Dono));
         }
 
         public async Task SalvarConfiguracaoLocalAsync(
@@ -207,7 +242,9 @@ namespace Acoes_Fiis.Data
             IEnumerable<string> itensGabriel,
             IEnumerable<string> itensEla,
             IEnumerable<string> itensCasal,
-            string? baseUrl = null)
+            string? baseUrl = null,
+            string? clientIdEla = null,
+            string? clientSecretEla = null)
         {
             await _lock.WaitAsync();
             try
@@ -222,6 +259,20 @@ namespace Acoes_Fiis.Data
                 if (!string.IsNullOrWhiteSpace(clientSecret))
                 {
                     sec.ClientSecret = clientSecret.Trim();
+                }
+
+                // Credenciais opcionais da conta Meu Pluggy da Suely
+                if (clientIdEla != null)
+                {
+                    sec.ClientIdEla = clientIdEla.Trim();
+                    if (string.IsNullOrWhiteSpace(sec.ClientIdEla))
+                    {
+                        sec.ClientSecretEla = string.Empty;
+                    }
+                }
+                if (!string.IsNullOrWhiteSpace(clientSecretEla))
+                {
+                    sec.ClientSecretEla = clientSecretEla.Trim();
                 }
 
                 sec.Conexoes = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase)

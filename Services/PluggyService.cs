@@ -42,9 +42,7 @@ namespace Acoes_Fiis.Services
         private readonly ConfiguracaoPluggy _config;
 
         private static readonly SemaphoreSlim _authLock = new(1, 1);
-        private static string? _cachedApiKey;
-        private static string? _cachedCredentialsHash;
-        private static DateTime _cacheExpiresUtc = DateTime.MinValue;
+        private static readonly Dictionary<string, (string ApiKey, DateTime ExpiresUtc)> _tokenCache = new(StringComparer.Ordinal);
 
         public PluggyService(HttpClient http, ConfiguracaoPluggy config)
         {
@@ -54,20 +52,26 @@ namespace Acoes_Fiis.Services
 
         public void InvalidarCacheToken()
         {
-            _cachedApiKey = null;
-            _cachedCredentialsHash = null;
-            _cacheExpiresUtc = DateTime.MinValue;
+            _authLock.Wait();
+            try
+            {
+                _tokenCache.Clear();
+            }
+            finally
+            {
+                _authLock.Release();
+            }
         }
 
-        public async Task<string> ObterApiKeyAsync(bool forcarRenovacao = false, CancellationToken ct = default)
+        public async Task<string> ObterApiKeyAsync(bool forcarRenovacao = false, CancellationToken ct = default, string? dono = null)
         {
-            var clientId = _config.ClientId;
-            var clientSecret = _config.ClientSecret;
+            var (clientId, clientSecret) = _config.ObterCredenciais(dono);
 
             if (string.IsNullOrWhiteSpace(clientId) || string.IsNullOrWhiteSpace(clientSecret))
             {
+                string alvo = string.Equals(dono, "Ela", StringComparison.OrdinalIgnoreCase) ? "Suely" : "Gabriel";
                 throw new PluggyApiException(
-                    "Credenciais do Meu Pluggy não configuradas. Informe o Client ID e o Client Secret na aba Configurar API.");
+                    $"Credenciais do Meu Pluggy ({alvo}) não configuradas. Informe o Client ID e o Client Secret na aba Configurar API.");
             }
 
             var credHash = $"{_config.BaseUrl}|{clientId}|{clientSecret}";
@@ -76,11 +80,11 @@ namespace Acoes_Fiis.Services
             try
             {
                 if (!forcarRenovacao
-                    && !string.IsNullOrWhiteSpace(_cachedApiKey)
-                    && _cachedCredentialsHash == credHash
-                    && DateTime.UtcNow < _cacheExpiresUtc)
+                    && _tokenCache.TryGetValue(credHash, out var cached)
+                    && !string.IsNullOrWhiteSpace(cached.ApiKey)
+                    && DateTime.UtcNow < cached.ExpiresUtc)
                 {
-                    return _cachedApiKey;
+                    return cached.ApiKey;
                 }
 
                 var url = $"{_config.BaseUrl}/auth";
@@ -101,11 +105,8 @@ namespace Acoes_Fiis.Services
                     throw new PluggyApiException("A API da Pluggy não retornou um apiKey válido.");
                 }
 
-                _cachedApiKey = auth.ApiKey;
-                _cachedCredentialsHash = credHash;
-                _cacheExpiresUtc = DateTime.UtcNow.Add(DuracaoCacheApiKey);
-
-                return _cachedApiKey;
+                _tokenCache[credHash] = (auth.ApiKey, DateTime.UtcNow.Add(DuracaoCacheApiKey));
+                return auth.ApiKey;
             }
             finally
             {
@@ -113,13 +114,13 @@ namespace Acoes_Fiis.Services
             }
         }
 
-        public async Task<PluggyItemDto> ObterItemAsync(string itemId, CancellationToken ct = default)
+        public async Task<PluggyItemDto> ObterItemAsync(string itemId, CancellationToken ct = default, string? dono = null)
         {
             if (string.IsNullOrWhiteSpace(itemId))
                 throw new PluggyApiException("Item ID não informado.");
 
             var url = $"{_config.BaseUrl}/items/{Uri.EscapeDataString(itemId.Trim())}";
-            var item = await EnviarGetAutenticadoAsync<PluggyItemDto>(url, $"consultar conexão {itemId}", ct);
+            var item = await EnviarGetAutenticadoAsync<PluggyItemDto>(url, $"consultar conexão {itemId}", dono, ct);
             return item ?? throw new PluggyApiException($"Conexão {itemId} retornou resposta vazia.");
         }
 
@@ -129,7 +130,8 @@ namespace Acoes_Fiis.Services
         public async Task<List<PluggyInvestmentDto>> ListarInvestimentosAsync(
             string itemId,
             string? typeFilter = null,
-            CancellationToken ct = default)
+            CancellationToken ct = default,
+            string? dono = null)
         {
             if (string.IsNullOrWhiteSpace(itemId))
                 throw new PluggyApiException("Item ID não informado.");
@@ -151,6 +153,7 @@ namespace Acoes_Fiis.Services
                 var page = await EnviarGetAutenticadoAsync<PluggyCursorPageResponseDto<PluggyInvestmentDto>>(
                     url,
                     $"buscar investimentos do item {itemId}",
+                    dono,
                     ct);
 
                 if (page?.Results != null && page.Results.Count > 0)
@@ -167,7 +170,7 @@ namespace Acoes_Fiis.Services
         /// <summary>
         /// Lista as contas bancárias e cartões de crédito de uma conexão (GET /accounts?itemId=...).
         /// </summary>
-        public async Task<List<PluggyAccountDto>> ListarContasAsync(string itemId, CancellationToken ct = default)
+        public async Task<List<PluggyAccountDto>> ListarContasAsync(string itemId, CancellationToken ct = default, string? dono = null)
         {
             if (string.IsNullOrWhiteSpace(itemId))
                 throw new PluggyApiException("Item ID não informado.");
@@ -176,6 +179,7 @@ namespace Acoes_Fiis.Services
             var resp = await EnviarGetAutenticadoAsync<PluggyAccountsResponseDto>(
                 url,
                 $"buscar contas do item {itemId}",
+                dono,
                 ct);
 
             return resp?.Results ?? new List<PluggyAccountDto>();
@@ -188,7 +192,8 @@ namespace Acoes_Fiis.Services
             string accountId,
             DateTime? dateFrom = null,
             DateTime? dateTo = null,
-            CancellationToken ct = default)
+            CancellationToken ct = default,
+            string? dono = null)
         {
             if (string.IsNullOrWhiteSpace(accountId))
                 throw new PluggyApiException("Account ID não informado.");
@@ -214,6 +219,7 @@ namespace Acoes_Fiis.Services
                 var page = await EnviarGetAutenticadoAsync<PluggyCursorPageResponseDto<PluggyTransactionDto>>(
                     url,
                     $"buscar transações da conta {accountId}",
+                    dono,
                     ct);
 
                 if (page?.Results != null && page.Results.Count > 0)
@@ -248,15 +254,15 @@ namespace Acoes_Fiis.Services
             return $"{_config.BaseUrl}{endpointPath}?{nextOrQuery}";
         }
 
-        private async Task<T?> EnviarGetAutenticadoAsync<T>(string url, string operacao, CancellationToken ct)
+        private async Task<T?> EnviarGetAutenticadoAsync<T>(string url, string operacao, string? dono, CancellationToken ct)
         {
-            var apiKey = await ObterApiKeyAsync(forcarRenovacao: false, ct);
+            var apiKey = await ObterApiKeyAsync(forcarRenovacao: false, ct, dono);
             using var firstResp = await ExecutarGetAsync(url, apiKey, ct);
 
             if (firstResp.StatusCode == HttpStatusCode.Unauthorized)
             {
                 // Token pode ter expirado antes do cache local: renova uma vez e tenta novamente
-                apiKey = await ObterApiKeyAsync(forcarRenovacao: true, ct);
+                apiKey = await ObterApiKeyAsync(forcarRenovacao: true, ct, dono);
                 using var retryResp = await ExecutarGetAsync(url, apiKey, ct);
                 if (!retryResp.IsSuccessStatusCode)
                 {
