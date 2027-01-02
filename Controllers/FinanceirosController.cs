@@ -657,7 +657,12 @@ namespace Acoes_Fiis.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> Create(Financeiro lancamento, string visao, int numParcelas = 1, IFormFile? comprovante = null)
+        public async Task<IActionResult> Create(
+            Financeiro lancamento,
+            string visao,
+            int numParcelas = 1,
+            IFormFile? comprovante = null,
+            DateTime? dataPagamentoCartao = null)
         {
             visao = NormalizarVisao(visao);
 
@@ -676,20 +681,68 @@ namespace Acoes_Fiis.Controllers
                     return RedirectToAction(nameof(Index), new { mes = lancamento.Data.Month, ano = lancamento.Data.Year, visao });
                 }
 
+                DateTime dataCompra = lancamento.Data.Date;
+                DateTime dataBasePagamento = dataCompra;
+                int? diaVencimentoFixo = null;
+
+                if (lancamento.Tipo == "Despesa" && PlanejamentoFinanceiro.EhPagamentoCartaoCredito(lancamento.Pagamento))
+                {
+                    var cartoesAtivos = await _context.CartoesCredito.AsNoTracking().Where(c => c.Ativo).ToListAsync();
+                    string? nomeCartao = PlanejamentoFinanceiro.ExtrairNomeCartao(lancamento.Pagamento);
+                    CartaoCredito? cartao = !string.IsNullOrWhiteSpace(nomeCartao)
+                        ? cartoesAtivos.FirstOrDefault(c => string.Equals(c.Nome, nomeCartao, StringComparison.OrdinalIgnoreCase))
+                        : cartoesAtivos.Count(c => c.DiaVencimento.HasValue) == 1
+                            ? cartoesAtivos.First(c => c.DiaVencimento.HasValue)
+                            : null;
+
+                    if (dataPagamentoCartao.HasValue && dataPagamentoCartao.Value.Year >= 2000)
+                    {
+                        dataBasePagamento = dataPagamentoCartao.Value.Date;
+                        diaVencimentoFixo = cartao?.DiaVencimento ?? dataBasePagamento.Day;
+                    }
+                    else if (cartao?.DiaVencimento != null)
+                    {
+                        dataBasePagamento = PlanejamentoFinanceiro.CalcularDataPagamentoCartao(dataCompra, cartao.DiaFechamento, cartao.DiaVencimento);
+                        diaVencimentoFixo = cartao.DiaVencimento;
+                    }
+                }
+
                 string? nota = string.IsNullOrWhiteSpace(lancamento.Nota) ? null : lancamento.Nota.Trim();
+                if (dataBasePagamento != dataCompra)
+                {
+                    string infoCompra = $"Compra em {dataCompra:dd/MM/yyyy}";
+                    nota = string.IsNullOrWhiteSpace(nota) ? infoCompra : $"{nota} · {infoCompra}";
+                    if (nota.Length > 500) nota = nota[..500];
+                }
+
                 Guid? grupo = numParcelas > 1 ? Guid.NewGuid() : null;
                 decimal valorParcela = Math.Round(lancamento.Valor / numParcelas, 2);
                 decimal resto = lancamento.Valor - valorParcela * numParcelas;
 
                 for (int i = 0; i < numParcelas; i++)
                 {
+                    DateTime dataParcela;
+                    if (i == 0)
+                    {
+                        dataParcela = dataBasePagamento;
+                    }
+                    else if (diaVencimentoFixo.HasValue)
+                    {
+                        var mesAlvo = new DateTime(dataBasePagamento.Year, dataBasePagamento.Month, 1).AddMonths(i);
+                        dataParcela = PlanejamentoFinanceiro.DataNoMes(mesAlvo.Year, mesAlvo.Month, diaVencimentoFixo.Value);
+                    }
+                    else
+                    {
+                        dataParcela = dataBasePagamento.AddMonths(i);
+                    }
+
                     var novaParcela = new Financeiro
                     {
                         Descricao = numParcelas > 1
                             ? $"{lancamento.Descricao} ({i + 1:D2}/{numParcelas:D2})"
                             : lancamento.Descricao,
                         Valor = i == numParcelas - 1 ? valorParcela + resto : valorParcela,
-                        Data = lancamento.Data.AddMonths(i),
+                        Data = dataParcela,
                         Categoria = lancamento.Categoria,
                         Tipo = lancamento.Tipo,
                         Pagamento = lancamento.Pagamento,
@@ -704,7 +757,12 @@ namespace Acoes_Fiis.Controllers
 
                 await _context.SaveChangesAsync();
 
-                return RedirectToAction(nameof(Index), new { mes = lancamento.Data.Month, ano = lancamento.Data.Year, visao = lancamento.Dono });
+                if (dataBasePagamento != dataCompra)
+                {
+                    TempData["Casa"] = $"Lançamento no cartão agendado para o vencimento da fatura ({dataBasePagamento:dd/MM/yyyy}).";
+                }
+
+                return RedirectToAction(nameof(Index), new { mes = dataBasePagamento.Month, ano = dataBasePagamento.Year, visao = lancamento.Dono });
             }
 
             TempData["Erro"] = "Preencha todos os campos do lançamento corretamente.";
@@ -713,7 +771,7 @@ namespace Acoes_Fiis.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> AdicionarCartao(string nomeCartao, string visao)
+        public async Task<IActionResult> AdicionarCartao(string nomeCartao, string visao, int? diaFechamento = null, int? diaVencimento = null)
         {
             visao = NormalizarVisao(visao);
             nomeCartao = (nomeCartao ?? string.Empty).Trim();
@@ -724,8 +782,14 @@ namespace Acoes_Fiis.Controllers
                 TempData["Erro"] = "Esse cartão já está cadastrado.";
             else
             {
-                _context.CartoesCredito.Add(new CartaoCredito { Nome = nomeCartao });
+                _context.CartoesCredito.Add(new CartaoCredito
+                {
+                    Nome = nomeCartao,
+                    DiaFechamento = diaFechamento is >= 1 and <= 31 ? diaFechamento : null,
+                    DiaVencimento = diaVencimento is >= 1 and <= 31 ? diaVencimento : null
+                });
                 await _context.SaveChangesAsync();
+                TempData["Casa"] = $"Cartão {nomeCartao} cadastrado.";
             }
 
             return RedirectToAction(nameof(Index), new { visao });

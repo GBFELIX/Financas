@@ -70,6 +70,15 @@ namespace Acoes_Fiis.DAOs
                 .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
         }
 
+        public Task<List<CartaoCredito>> ListarCartoesAtivosAsync(CancellationToken ct = default)
+        {
+            return _context.CartoesCredito
+                .AsNoTracking()
+                .Where(c => c.Ativo)
+                .OrderBy(c => c.Nome)
+                .ToListAsync(ct);
+        }
+
         public void AdicionarVarios(IEnumerable<Financeiro> lancamentos)
         {
             _context.Financeiro.AddRange(lancamentos);

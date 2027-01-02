@@ -1,4 +1,4 @@
-﻿@model FluxoCaixaViewModel
+@model FluxoCaixaViewModel
 
 <!-- A "casca" do modal devolvida para a Partial View -->
 <div class="modal fade" id="modalNovoLancamento" tabindex="-1" aria-hidden="true">
@@ -62,8 +62,8 @@
 
                     <div class="row">
                         <div class="col-md-6 mb-3">
-                            <label class="form-label fw-bold">Data</label>
-                            <input type="date" name="Data" class="form-control rounded-3" value="@DateTime.Now.ToString("yyyy-MM-dd")" required />
+                            <label class="form-label fw-bold" id="labelDataLancamento">Data</label>
+                            <input type="date" id="inputDataLancamento" name="Data" class="form-control rounded-3" value="@DateTime.Now.ToString("yyyy-MM-dd")" required />
                         </div>
                         <div class="col-md-6 mb-3">
                             <label class="form-label fw-bold">Categoria</label>
@@ -86,7 +86,7 @@
 
                     <div class="mb-3">
                         <label class="form-label fw-bold">Método de Pagamento</label>
-                        <select name="Pagamento" class="form-select rounded-3">
+                        <select id="selectPagamentoLancamento" name="Pagamento" class="form-select rounded-3">
                             <option value="Pix">Pix / Dinheiro</option>
                             <option value="Cartão Crédito">Cartão de Crédito</option>
                             @foreach (var cartao in (ViewBag.Cartoes as List<string>) ?? new List<string>())
@@ -96,6 +96,21 @@
                             <option value="Cartão Débito">Cartão de Débito</option>
                             <option value="Pagamento">Pagamento</option>
                         </select>
+                    </div>
+
+                    @* Painel inteligente de data de pagamento da fatura do cartão *@
+                    <div id="boxDataPagamentoCartao" class="mb-3 p-3 rounded-3 border border-info bg-info bg-opacity-10 d-none">
+                        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                            <label for="inputDataPagamentoCartao" class="form-label fw-bold small mb-0 text-info-emphasis">
+                                <i class="bi bi-calendar-check me-1"></i>Data de pagamento (vencimento da fatura)
+                            </label>
+                            <div class="btn-group btn-group-sm" role="group" aria-label="Escolher mês da fatura">
+                                <button type="button" class="btn btn-outline-info py-0 px-2" onclick="ajustarMesFaturaCartao(0)">Este mês</button>
+                                <button type="button" class="btn btn-outline-info py-0 px-2" onclick="ajustarMesFaturaCartao(1)">Mês que vem</button>
+                            </div>
+                        </div>
+                        <input type="date" id="inputDataPagamentoCartao" name="dataPagamentoCartao" class="form-control form-control-sm rounded-3 mb-2" />
+                        <div id="textoInfoFaturaCartao" class="small text-muted"></div>
                     </div>
 
                     <div class="mb-3">
@@ -117,12 +132,167 @@
 
             <form asp-action="AdicionarCartao" method="post" asp-route-visao="@ViewBag.VisaoAtual" class="px-4 pb-4">
                 <label class="form-label small fw-bold text-muted text-uppercase">Novo cartão de crédito</label>
-                <div class="input-group">
-                    <input type="text" name="nomeCartao" maxlength="50" class="form-control rounded-start-3" placeholder="Ex: Nubank, Inter, Itaú" required />
-                    <button type="submit" class="btn btn-outline-primary">Adicionar</button>
+                <div class="row g-2">
+                    <div class="col-12 col-sm-6">
+                        <input type="text" name="nomeCartao" maxlength="50" class="form-control form-control-sm rounded-3" placeholder="Ex: Nubank, Inter, Itaú" required />
+                    </div>
+                    <div class="col-6 col-sm-3">
+                        <input type="number" name="diaFechamento" min="1" max="31" class="form-control form-control-sm rounded-3" placeholder="Fecha dia" title="Dia do fechamento da fatura" />
+                    </div>
+                    <div class="col-6 col-sm-3">
+                        <input type="number" name="diaVencimento" min="1" max="31" class="form-control form-control-sm rounded-3" placeholder="Vence dia" title="Dia do vencimento (pagamento) da fatura" />
+                    </div>
+                    <div class="col-12">
+                        <button type="submit" class="btn btn-sm btn-outline-primary rounded-pill px-3 w-100">
+                            <i class="bi bi-credit-card-2-front me-1"></i>Adicionar cartão
+                        </button>
+                    </div>
                 </div>
             </form>
 
         </div>
     </div>
 </div>
+
+@{
+    var cartoesConfigJs = (Model.Cartoes ?? new List<ResumoCartao>())
+        .Select(c => new
+        {
+            nome = c.Cartao.Nome,
+            fechamento = c.Cartao.DiaFechamento,
+            vencimento = c.Cartao.DiaVencimento
+        }).ToList();
+}
+
+<script>
+    (function () {
+        const CARTOES_CONFIG = @Html.Raw(Json.Serialize(cartoesConfigJs));
+
+        function diasNoMes(ano, mes1a12) {
+            return new Date(ano, mes1a12, 0).getDate();
+        }
+
+        function dataNoMes(ano, mes1a12, dia) {
+            const d = Math.min(Math.max(1, dia), diasNoMes(ano, mes1a12));
+            return new Date(ano, mes1a12 - 1, d);
+        }
+
+        function addMeses(ano, mes1a12, delta) {
+            const dt = new Date(ano, mes1a12 - 1 + delta, 1);
+            return { ano: dt.getFullYear(), mes: dt.getMonth() + 1 };
+        }
+
+        function fmtIso(dt) {
+            const y = dt.getFullYear();
+            const m = String(dt.getMonth() + 1).padStart(2, '0');
+            const d = String(dt.getDate()).padStart(2, '0');
+            return `${y}-${m}-${d}`;
+        }
+
+        function fmtBr(dt) {
+            return dt.toLocaleDateString('pt-BR');
+        }
+
+        function parseIsoLocal(str) {
+            if (!str || !/^\d{4}-\d{2}-\d{2}$/.test(str)) return new Date();
+            const [y, m, d] = str.split('-').map(Number);
+            return new Date(y, m - 1, d);
+        }
+
+        function obterCartaoSelecionado(pagamento) {
+            if (!pagamento) return null;
+            const prefixo = 'Cartão Crédito - ';
+            if (pagamento.startsWith(prefixo)) {
+                const nome = pagamento.slice(prefixo.length).trim().toLowerCase();
+                return CARTOES_CONFIG.find(c => (c.nome || '').toLowerCase() === nome) || null;
+            }
+            const comVenc = CARTOES_CONFIG.filter(c => c.vencimento);
+            return comVenc.length === 1 ? comVenc[0] : null;
+        }
+
+        function calcularDataVencimento(compra, cartao) {
+            if (!cartao || !cartao.vencimento) return null;
+            const venc = cartao.vencimento;
+            const fech = cartao.fechamento;
+
+            if (fech) {
+                const fechMesCompra = dataNoMes(compra.getFullYear(), compra.getMonth() + 1, fech);
+                const baseFech = compra <= fechMesCompra
+                    ? { ano: compra.getFullYear(), mes: compra.getMonth() + 1 }
+                    : addMeses(compra.getFullYear(), compra.getMonth() + 1, 1);
+
+                const baseVenc = venc > fech ? baseFech : addMeses(baseFech.ano, baseFech.mes, 1);
+                return dataNoMes(baseVenc.ano, baseVenc.mes, venc);
+            }
+
+            const vencEsteMes = dataNoMes(compra.getFullYear(), compra.getMonth() + 1, venc);
+            if (compra <= vencEsteMes) return vencEsteMes;
+
+            const prox = addMeses(compra.getFullYear(), compra.getMonth() + 1, 1);
+            return dataNoMes(prox.ano, prox.mes, venc);
+        }
+
+        function atualizarPainelCartao() {
+            const selTipo = document.getElementById('selectTipoFluxo');
+            const selPag = document.getElementById('selectPagamentoLancamento');
+            const inpData = document.getElementById('inputDataLancamento');
+            const labelData = document.getElementById('labelDataLancamento');
+            const box = document.getElementById('boxDataPagamentoCartao');
+            const inpPag = document.getElementById('inputDataPagamentoCartao');
+            const info = document.getElementById('textoInfoFaturaCartao');
+            if (!selTipo || !selPag || !inpData || !box || !inpPag || !info) return;
+
+            const ehDespesaCartao = selTipo.value === 'Despesa' && selPag.value.includes('Cartão Crédito');
+            box.classList.toggle('d-none', !ehDespesaCartao);
+            inpPag.disabled = !ehDespesaCartao;
+            if (labelData) labelData.textContent = ehDespesaCartao ? 'Data da compra' : 'Data';
+
+            if (!ehDespesaCartao) return;
+
+            const compra = parseIsoLocal(inpData.value);
+            const cartao = obterCartaoSelecionado(selPag.value);
+            const sugerida = calcularDataVencimento(compra, cartao);
+
+            if (sugerida) {
+                inpPag.value = fmtIso(sugerida);
+                const mudouMes = sugerida.getMonth() !== compra.getMonth() || sugerida.getFullYear() !== compra.getFullYear();
+                const motivo = mudouMes
+                    ? `cai na fatura do mês seguinte (<strong>${fmtBr(sugerida)}</strong>)`
+                    : `cai na fatura deste mês (<strong>${fmtBr(sugerida)}</strong>)`;
+                const detalheCartao = cartao.fechamento
+                    ? `${cartao.nome}: fecha dia ${cartao.fechamento}, vence dia ${cartao.vencimento}`
+                    : `${cartao.nome}: vence dia ${cartao.vencimento}`;
+                info.innerHTML = `<i class="bi bi-magic text-info me-1"></i>Calculado automaticamente (${detalheCartao}) — ${motivo}. O saldo da Carteira só será descontado nesse dia. Pode ajustar acima se precisar.`;
+            } else {
+                if (!inpPag.value) inpPag.value = fmtIso(compra);
+                info.innerHTML = `<i class="bi bi-question-circle text-warning me-1"></i>Este cartão ainda não tem dia de vencimento configurado. Escolha a data de pagamento acima ou configure o fechamento/vencimento em <strong>Cartões de crédito</strong> para preencher automaticamente.`;
+            }
+        }
+
+        window.ajustarMesFaturaCartao = function (deltaMeses) {
+            const inpData = document.getElementById('inputDataLancamento');
+            const selPag = document.getElementById('selectPagamentoLancamento');
+            const inpPag = document.getElementById('inputDataPagamentoCartao');
+            const info = document.getElementById('textoInfoFaturaCartao');
+            if (!inpData || !inpPag) return;
+
+            const compra = parseIsoLocal(inpData.value);
+            const cartao = obterCartaoSelecionado(selPag?.value);
+            const diaAlvo = (cartao && cartao.vencimento) ? cartao.vencimento : parseIsoLocal(inpPag.value).getDate();
+            const alvo = addMeses(compra.getFullYear(), compra.getMonth() + 1, deltaMeses);
+            const novaData = dataNoMes(alvo.ano, alvo.mes, diaAlvo);
+            inpPag.value = fmtIso(novaData);
+            if (info) {
+                info.innerHTML = `<i class="bi bi-check-circle text-success me-1"></i>Definido para <strong>${fmtBr(novaData)}</strong> — o saldo da Carteira só será descontado nesta data.`;
+            }
+        };
+
+        document.addEventListener('DOMContentLoaded', function () {
+            ['selectTipoFluxo', 'selectPagamentoLancamento', 'inputDataLancamento'].forEach(id => {
+                const el = document.getElementById(id);
+                if (el) el.addEventListener('change', atualizarPainelCartao);
+            });
+            atualizarPainelCartao();
+        });
+    })();
+</script>

@@ -67,13 +67,15 @@ namespace Acoes_Fiis.Services
             DateTime dataFim = (request.DataFim ?? hoje).Date;
             if (dataFim < dataInicio) (dataInicio, dataFim) = (dataFim, dataInicio);
 
-            // Carrega lançamentos já existentes no período (±2 dias de folga para fuso horário)
+            // Carrega lançamentos já existentes no período (+65 dias para cobrir faturas que vencem no mês seguinte)
             var existentes = await _financeiroDao.ListarPorPeriodoEVisaoAsync(
                 visao,
                 dataInicio.AddDays(-2),
-                dataFim.AddDays(2),
+                dataFim.AddDays(65),
                 somenteLeitura: true,
                 ct);
+
+            var cartoesAtivos = await _financeiroDao.ListarCartoesAtivosAsync(ct);
 
             var idsExistentes = existentes
                 .Where(e => !string.IsNullOrWhiteSpace(e.PluggyTransactionId))
@@ -109,6 +111,20 @@ namespace Acoes_Fiis.Services
                                 ? conta.Name.Trim()
                                 : (ehCartao ? "Cartão de Crédito" : "Conta Bancária");
 
+                        CartaoCredito? cartaoVinculado = null;
+                        if (ehCartao && cartoesAtivos.Count > 0)
+                        {
+                            cartaoVinculado = cartoesAtivos.FirstOrDefault(c =>
+                                (!string.IsNullOrWhiteSpace(status.Instituicao) && status.Instituicao.Contains(c.Nome, StringComparison.OrdinalIgnoreCase))
+                                || nomeConta.Contains(c.Nome, StringComparison.OrdinalIgnoreCase)
+                                || (!string.IsNullOrWhiteSpace(status.Instituicao) && c.Nome.Contains(status.Instituicao, StringComparison.OrdinalIgnoreCase)));
+
+                            if (cartaoVinculado == null && cartoesAtivos.Count(c => c.DiaVencimento.HasValue) == 1)
+                            {
+                                cartaoVinculado = cartoesAtivos.First(c => c.DiaVencimento.HasValue);
+                            }
+                        }
+
                         resultado.Contas.Add(new PluggyContaResumoDto
                         {
                             AccountId = conta.Id,
@@ -142,9 +158,14 @@ namespace Acoes_Fiis.Services
 
                             string descricao = LimparDescricao(tx.Description ?? tx.DescriptionRaw);
                             if (EhPagamentoFatura(descricao)) continue;
-                            string pagamento = DeterminarPagamento(tx, ehCartao, descricao);
+                            string pagamento = (ehCartao && cartaoVinculado != null)
+                                ? PlanejamentoFinanceiro.NomeNoPagamento(cartaoVinculado.Nome)
+                                : DeterminarPagamento(tx, ehCartao, descricao);
                             string categoria = ClassificarCategoria(tx.Category, descricao, tipoFinanceiro);
-                            DateTime dataLocal = tx.Date.Kind == DateTimeKind.Utc ? tx.Date.ToLocalTime().Date : tx.Date.Date;
+                            DateTime dataCompra = tx.Date.Kind == DateTimeKind.Utc ? tx.Date.ToLocalTime().Date : tx.Date.Date;
+                            DateTime dataLocal = (ehCartao && tipoFinanceiro == "Despesa" && cartaoVinculado?.DiaVencimento != null)
+                                ? PlanejamentoFinanceiro.CalcularDataPagamentoCartao(dataCompra, cartaoVinculado.DiaFechamento, cartaoVinculado.DiaVencimento)
+                                : dataCompra;
 
                             string assinatura = GerarAssinatura(dataLocal, valorAbs, descricao, tipoFinanceiro, conexao.Dono);
                             bool jaExiste = (!string.IsNullOrWhiteSpace(tx.Id) && idsExistentes.Contains(tx.Id))
@@ -160,7 +181,9 @@ namespace Acoes_Fiis.Services
                                 Categoria = categoria,
                                 Pagamento = pagamento,
                                 Dono = conexao.Dono,
-                                ContaOrigem = $"{status.Instituicao} · {nomeConta}",
+                                ContaOrigem = dataLocal != dataCompra
+                                    ? $"{status.Instituicao} · {nomeConta} (compra {dataCompra:dd/MM})"
+                                    : $"{status.Instituicao} · {nomeConta}",
                                 CategoriaPluggy = tx.Category,
                                 JaExiste = jaExiste,
                                 Selecionado = !jaExiste

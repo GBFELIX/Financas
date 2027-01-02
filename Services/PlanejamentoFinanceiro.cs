@@ -17,7 +17,7 @@ namespace Acoes_Fiis.Services
 
         public static readonly CultureInfo PtBr = new CultureInfo("pt-BR");
 
-        private static DateTime DataNoMes(int ano, int mes, int dia) =>
+        public static DateTime DataNoMes(int ano, int mes, int dia) =>
             new DateTime(ano, mes, Math.Clamp(dia, 1, DateTime.DaysInMonth(ano, mes)));
 
         /// <summary>Despesas do mês que quitam a conta: a descrição do lançamento começa com a da conta ("Luz" ou "Luz - 11/2026").</summary>
@@ -204,7 +204,60 @@ namespace Acoes_Fiis.Services
 
         public static string NomeNoPagamento(string nomeCartao) => $"Cartão Crédito - {nomeCartao}";
 
-        /// <summary>Fatura que fecha no mês de <paramref name="mesFechamento"/> (compras de fechamento+1 do mês anterior até o fechamento).</summary>
+        public static bool EhPagamentoCartaoCredito(string? pagamento)
+        {
+            if (string.IsNullOrWhiteSpace(pagamento)) return false;
+            return pagamento.Contains("Cartão Crédito", StringComparison.OrdinalIgnoreCase)
+                || pagamento.Contains("Cartão de Crédito", StringComparison.OrdinalIgnoreCase);
+        }
+
+        public static string? ExtrairNomeCartao(string? pagamento)
+        {
+            if (string.IsNullOrWhiteSpace(pagamento)) return null;
+            const string prefixo = "Cartão Crédito - ";
+            if (pagamento.StartsWith(prefixo, StringComparison.OrdinalIgnoreCase))
+            {
+                var nome = pagamento[prefixo.Length..].Trim();
+                return nome.Length > 0 ? nome : null;
+            }
+            return null;
+        }
+
+        /// <summary>
+        /// Calcula a data em que a compra no cartão será efetivamente paga (vencimento da fatura),
+        /// garantindo que o saldo da Carteira/Financeiro só seja debitado no dia do pagamento.
+        /// </summary>
+        public static DateTime CalcularDataPagamentoCartao(DateTime dataCompra, int? diaFechamento, int? diaVencimento)
+        {
+            var compra = dataCompra.Date;
+            if (!diaVencimento.HasValue || diaVencimento.Value < 1 || diaVencimento.Value > 31)
+                return compra;
+
+            int venc = diaVencimento.Value;
+
+            if (diaFechamento.HasValue && diaFechamento.Value is >= 1 and <= 31)
+            {
+                int fech = diaFechamento.Value;
+                var fechamentoMesCompra = DataNoMes(compra.Year, compra.Month, fech);
+                var mesFechamento = compra <= fechamentoMesCompra
+                    ? new DateTime(compra.Year, compra.Month, 1)
+                    : new DateTime(compra.Year, compra.Month, 1).AddMonths(1);
+
+                var mesVencimento = venc > fech ? mesFechamento : mesFechamento.AddMonths(1);
+                return DataNoMes(mesVencimento.Year, mesVencimento.Month, venc);
+            }
+
+            // Sem dia de fechamento cadastrado: se o vencimento deste mês ainda não passou, cai neste mês;
+            // se já passou (ex.: compra dia 02 e vencimento dia 01), cai automaticamente no mês que vem.
+            var vencEsteMes = DataNoMes(compra.Year, compra.Month, venc);
+            if (compra <= vencEsteMes)
+                return vencEsteMes;
+
+            var proximoMes = new DateTime(compra.Year, compra.Month, 1).AddMonths(1);
+            return DataNoMes(proximoMes.Year, proximoMes.Month, venc);
+        }
+
+        /// <summary>Fatura que fecha no mês de <paramref name="mesFechamento"/> (compras de fechamento+1 do mês anterior até o fechamento, ou já lançadas na data de vencimento).</summary>
         private static FaturaCartao MontarFatura(CartaoCredito cartao, DateTime mesFechamento, string situacao, List<Financeiro> despesasDoCartao)
         {
             int fech = cartao.DiaFechamento ?? 31;
@@ -213,13 +266,23 @@ namespace Acoes_Fiis.Services
             var inicio = DataNoMes(mesAnterior.Year, mesAnterior.Month, fech).AddDays(1);
 
             DateTime? vencimento = null;
+            DateTime? vencimentoAnterior = null;
             if (cartao.DiaVencimento is int v)
             {
                 var mesVenc = v > fech ? mesFechamento : mesFechamento.AddMonths(1);
                 vencimento = DataNoMes(mesVenc.Year, mesVenc.Month, v);
+
+                var mesVencAnt = v > fech ? mesAnterior : mesFechamento;
+                vencimentoAnterior = DataNoMes(mesVencAnt.Year, mesVencAnt.Month, v);
             }
 
-            var itens = despesasDoCartao.Where(d => d.Data.Date >= inicio && d.Data.Date <= fechamento).ToList();
+            var itens = despesasDoCartao.Where(d =>
+            {
+                var dt = d.Data.Date;
+                if (vencimento.HasValue && dt == vencimento.Value.Date) return true;
+                if (vencimentoAnterior.HasValue && dt == vencimentoAnterior.Value.Date) return false;
+                return dt >= inicio && dt <= fechamento;
+            }).ToList();
 
             return new FaturaCartao
             {
